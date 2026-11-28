@@ -81,7 +81,8 @@ def model_identity(row: dict) -> tuple[str, str, str]:
 
     - route 含 `cloud:<provider>/…`（含 pool 路由 `pool:<p>/cloud:…`）→
       cloud，provider 取 route 解析值，缺失时退回 cloud_provider 列。
-    - route 含 `local:<…>` → local，provider 为空串。
+    - route 为裸 `local`（主路径写法，chat_handlers/handler/request_logger
+      默认值）或含 `local:<…>` → local，provider 为空串。
     - 其余（route 缺失/无法识别）→ unknown，不冒认；model 缺失同样
       记 unknown。显示名称不参与聚合主键。
     """
@@ -97,7 +98,9 @@ def model_identity(row: dict) -> tuple[str, str, str]:
         if not provider:
             provider = cloud_provider
         location = "cloud"
-    elif "local:" in route:
+    elif route == "local" or "local:" in route:
+        # 裸 `local` 是本地直连主路径写法（生产库 30d 13,329 行），只认
+        # `local:` 前缀会把本地行整体归入 unknown（D 期终审 B1）
         location, provider = "local", ""
     else:
         provider = _UNKNOWN
@@ -216,6 +219,7 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
     pool_summary_rows = 0
     cost = 0.0
     priced_tokens = False
+    unpriced_cloud_rows = 0   # 云行未计价计数（部分覆盖的证据，I1）
 
     import bisect
 
@@ -291,7 +295,7 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
                     "agent": agent_key, "requests": 0, "success": 0,
                     "tokens_in": 0, "tokens_out": 0, "tokens_in_cached": 0,
                     "ttft_samples": [], "duration_samples": [],
-                    "cost": 0.0, "priced": False,
+                    "cost": 0.0, "priced": False, "unpriced_cloud": 0,
                 }
             ag["requests"] += 1
             if is_success:
@@ -315,7 +319,7 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
                     "requests": 0, "success": 0, "tokens_in": 0, "tokens_out": 0,
                     "tokens_in_cached": 0,
                     "ttft_samples": [], "duration_samples": [],
-                    "cost": 0.0, "priced": False,
+                    "cost": 0.0, "priced": False, "unpriced_cloud": 0,
                 }
             m["requests"] += 1
             if is_success:
@@ -394,6 +398,12 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
                     bsub = series[bisect.bisect_right(edges, ts) - 1][loc]
                     bsub["cost"] += c
                     bsub["priced"] = True
+            elif loc == "cloud":
+                # 云行无计价证据：合计里按 0 计，只能当下界（I1：不得把
+                # 部分计价冒充全量 —— 覆盖态在 totals/models/agents 显式暴露）
+                unpriced_cloud_rows += 1
+                m["unpriced_cloud"] += 1
+                ag["unpriced_cloud"] += 1
 
         if len(rows) < _PAGE_SIZE:
             break
@@ -405,7 +415,9 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
         if totals["requests"] else 0.0
     if priced_tokens:
         totals["cost_estimate"] = round(cost, 6)
-        totals["cost_coverage"] = "priced"
+        # 部分计价（有已计价云行 + 未计价云行）→ "partial"：金额是下界，
+        # 展示层必须披露；全部云行已计价才是 "priced"（I1）
+        totals["cost_coverage"] = "partial" if unpriced_cloud_rows else "priced"
     # D1：cache 份额 = Σcached/Σinput；分母无数据 → 无值（null，不冒认 0）。
     # 份额不取整：展示层自行格式化（round 会破坏 17/30 类精确断言）
     totals["cache_share"] = (totals["tokens_in_cached"] / totals["tokens_in"]) \
@@ -417,6 +429,7 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
         dur = m.pop("duration_samples")
         m_cost = m.pop("cost")
         m_priced = m.pop("priced")
+        m_unpriced = m.pop("unpriced_cloud")
         # 分位不做 1 位舍入：round(95.05,1) 因浮点表示回退 95.0，破坏
         # 线性插值契约；展示层自行格式化
         m["p50_ttft_ms"] = _percentile(ttft, 0.5)
@@ -430,6 +443,10 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
         m["cache_share"] = (m["tokens_in_cached"] / m["tokens_in"]) \
             if m["tokens_in"] > 0 else None
         m["cost_estimate"] = round(m_cost, 6) if m_priced else None
+        # I1：模型级覆盖态（priced 但存在未计价云行 → partial=下界）；
+        # 未计价 → None（与 cost_estimate 同语义，展示层沿用「未计价」）
+        m["cost_coverage"] = ("partial" if m_unpriced else "priced") \
+            if m_priced else None
         model_rows.append(m)
     model_rows.sort(key=lambda m: (-m["requests"], m["model"]))
 
@@ -440,6 +457,7 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
         dur = ag.pop("duration_samples")
         ag_cost = ag.pop("cost")
         ag_priced = ag.pop("priced")
+        ag_unpriced = ag.pop("unpriced_cloud")
         ag["p50_ttft_ms"] = _percentile(ttft, 0.5)
         ag["p95_ttft_ms"] = _percentile(ttft, 0.95)
         ag["p50_duration_ms"] = _percentile(dur, 0.5)
@@ -448,6 +466,8 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
         ag["cache_share"] = (ag["tokens_in_cached"] / ag["tokens_in"]) \
             if ag["tokens_in"] > 0 else None
         ag["cost_estimate"] = round(ag_cost, 6) if ag_priced else None
+        ag["cost_coverage"] = ("partial" if ag_unpriced else "priced") \
+            if ag_priced else None
         agent_rows.append(ag)
     agent_rows.sort(key=lambda a: (-a["requests"], a["agent"]))
 
@@ -493,8 +513,22 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
     }
 
 
+def _prices_fingerprint(prices: dict | None) -> str:
+    """价格配置指纹（M2）：缓存报告不得跨价格版本复用（改价后 TTL 内
+    仍按旧价算 = 错账）。按 model → (输入价, 输出价) 有序元组推导。"""
+    if not prices:
+        return ""
+    parts = []
+    for mid in sorted(prices, key=str):
+        p = prices[mid]
+        parts.append((str(mid),
+                      getattr(p, "price_input", None),
+                      getattr(p, "price_output", None)))
+    return repr(parts)
+
+
 class MonitorReportCache:
-    """按 (window, scope) 的短 TTL 单飞缓存。
+    """按 (window, scope, prices) 的短 TTL 单飞缓存。
 
     TTL 内同查询复用同一报告对象（数字/表/图天然一致）；miss 时在锁内
     构建做单飞（并发请求等待首个构建，不重复扫库）。大扫描只发生在
@@ -504,11 +538,11 @@ class MonitorReportCache:
     def __init__(self, ttl_s: float = 15.0):
         self._ttl = ttl_s
         self._lock = threading.Lock()
-        self._cache: dict[tuple[str, str], tuple[float, dict]] = {}
+        self._cache: dict[tuple, tuple[float, dict]] = {}
 
     def get_or_build(self, db, *, window: str, until: float,
                      scope: str = "all", prices: dict | None = None) -> dict:
-        key = (window or DEFAULT_WINDOW, scope)
+        key = (window or DEFAULT_WINDOW, scope, _prices_fingerprint(prices))
         now = time.time()
         with self._lock:
             hit = self._cache.get(key)

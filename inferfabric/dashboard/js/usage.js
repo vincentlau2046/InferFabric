@@ -51,6 +51,7 @@
 
   var _win = '24h';
   var _seq = 0;            // 取数序号：旧窗口迟到响应丢弃
+  var _pending = null;     // 在途取数 {win}：同窗口重复触发去重（M1）
   var _report = null;
   var _power = null;
   var _error = null;
@@ -106,14 +107,21 @@
   }
 
   /* ── 取数：report + device_power 两路，都落定才渲染 ── */
-  function fetchAll() {
+  function fetchAll(force) {
     if (!isActive()) return;
+    // M1：装载回放 + 显式触发会让同一窗口并发两次取数；在途即复用
+    //（30s 接管兜底：请求挂死不得把同窗刷新永久楔死）。force=事件驱动的
+    // 语义刷新（认领成功）：在途报告是认领前的快照，必须重取，不走去重。
+    if (!force && _pending && _pending.win === _win &&
+        Date.now() - _pending.at < 30000) return;
+    _pending = { win: _win, at: Date.now() };
     _seq++;
     var seq = _seq;
     var gran = WIN_GRAN[_win] || 'day';
     var gotReport, gotPower;      // undefined=在途，null=失败，值=成功
     var settle = function () {
       if (gotReport === undefined || gotPower === undefined) return;
+      if (seq === _seq) _pending = null;
       if (seq !== _seq || !isActive()) return;   // 迟到/离页：整组丢弃
       if (gotReport == null) {
         _error = '读取失败 — 用量报告暂不可取';
@@ -143,6 +151,12 @@
     if (WINDOWS.indexOf(w) < 0 || w === _win) return;
     _win = w;
     renderControls();
+    // I2：在途期不得把旧窗口数字挂在新窗口标签下——先清数据画加载态，
+    // 新响应落定才出数（30d 慢构建时旧数可见数秒 = 错挂）。
+    _report = null;
+    _power = null;
+    _error = null;
+    renderAll();
     fetchAll();
   }
 
@@ -167,11 +181,15 @@
       if (retry) retry.addEventListener('click', function () { fetchAll(); });
       return;
     }
-    var rep = _report;
-    var cov = rep && rep.coverage || {};
+    if (!_report) {
+      // M4：首报未到（含切窗在途）→ 加载态，不呈「0 行」假空
+      el.textContent = WIN_LABEL[_win] + ' · 正在读取…';
+      return;
+    }
     el.textContent = WIN_LABEL[_win] +
-      ' · 请求 ' + fmtNum(cov.rows_scanned) + ' 行 · 报告 ' +
-      (rep ? new Date((rep.collected_at || 0) * 1000).toLocaleTimeString('zh-CN', { hour12: false }) : '—');
+      ' · 请求 ' + fmtNum(_report.coverage && _report.coverage.rows_scanned) +
+      ' 行 · 报告 ' +
+      new Date((_report.collected_at || 0) * 1000).toLocaleTimeString('zh-CN', { hour12: false });
   }
 
   function renderTrunc() {
@@ -214,9 +232,12 @@
         fmtNum(t.tokens_out) + ' · cached ' + fmtNum(t.tokens_in_cached) + '</span>';
     }
     if (cost) {
-      // 无计价证据 → 「未计价」标注（不冒认 ¥0/免费）
+      // 无计价证据 → 「未计价」标注（不冒认 ¥0/免费）；部分计价 →
+      // 金额旁标注「下界」（I1：未计价云行按 0 计，不得冒充全量）
       cost.innerHTML = (t.cost_estimate != null)
-        ? escHtml(fmtYuan(t.cost_estimate))
+        ? escHtml(fmtYuan(t.cost_estimate)) +
+          (t.cost_coverage === 'partial'
+            ? ' <span class="use-badge-warn">部分未计价 · 下界</span>' : '')
         : '<span class="use-badge-warn">未计价</span>';
     }
     if (cache) {
@@ -267,13 +288,16 @@
       if (emptyEl) emptyEl.style.display = 'none';
       if (note) note.innerHTML = '<span class="bad">' + escHtml(_error) + '</span>';
     } else {
-      if (emptyEl) emptyEl.style.display = ((_report && _report.totals && _report.totals.requests) || 0) ? 'none' : '';
+      // M4：报告未落定 → 不显示「暂无请求」假空态
+      if (emptyEl) emptyEl.style.display = !_report
+        ? 'none'
+        : (((_report.totals && _report.totals.requests) || 0) ? 'none' : '');
       if (note) {
         // unknown 另作覆盖说明（不作图系列，不并入本地）
-        note.innerHTML = unkReq > 0
+        note.innerHTML = !_report ? '' : (unkReq > 0
           ? '另有 <b>' + fmtNum(unkReq) + '</b> 请求（' + fmtNum(unkTok) +
             ' tokens）路由未知，未计入图——可在请求页按「状态/模型」排查 route 缺失行'
-          : '';
+          : '');
       }
     }
     if (_charts.trend) {
@@ -313,7 +337,9 @@
       var share = (totalIn > 0 && m.tokens_in != null) ? fmtPct(m.tokens_in / totalIn) : '—';
       var pos = m.location === 'local' ? '本地'
         : (m.location === 'cloud' ? '云端 · ' + escHtml(m.provider || '—') : '未知路由');
-      var cost = (m.cost_estimate != null) ? fmtYuan(m.cost_estimate) : '未计价';
+      var cost = (m.cost_estimate != null)
+        ? fmtYuan(m.cost_estimate) + (m.cost_coverage === 'partial' ? '（下界）' : '')
+        : '未计价';
       rows += '<tr><td>' + escHtml(m.model || '—') + '</td>' +
         '<td>' + pos + '</td>' +
         '<td class="mono num">' + escHtml(share) + '</td>' +
@@ -352,7 +378,9 @@
       // 空串历史/漏点行，无可靠信号）只标注不出按钮，宁缺毋错。
       var isUnk = a.agent === 'unidentified' || a.agent === 'unknown';
       var isClaimable = a.agent === 'unknown';
-      var cost = (a.cost_estimate != null) ? fmtYuan(a.cost_estimate) : '未计价';
+      var cost = (a.cost_estimate != null)
+        ? fmtYuan(a.cost_estimate) + (a.cost_coverage === 'partial' ? '（下界）' : '')
+        : '未计价';
       var cache = (a.cache_share != null) ? fmtPct(a.cache_share) : '—';
       rows += '<tr' + (isUnk ? ' class="agent-unk-row"' : '') + '><td>' +
         (isUnk ? '未识别 <span class="agent-unk-tag">' + (isClaimable ? '待认领' : '历史') + '</span>' : escHtml(a.agent)) +
@@ -375,6 +403,15 @@
     var tot = $('usePowerTotals'), note = $('usePowerNote'),
         empty = $('usePowerEmpty'), sub = $('usePowerSub'), cc = $('useCloudCost');
     var p = _power;
+    if (!_report && !_error) {
+      // I2/M4：首报/切窗在途 → 加载态，不得声称「功耗不可用/覆盖不足」
+      if (tot) tot.innerHTML = '—';
+      if (sub) sub.textContent = '';
+      if (empty) empty.style.display = 'none';
+      if (note) note.textContent = '正在读取…';
+      if (cc) cc.innerHTML = '—';
+      return;
+    }
     if (_error) {
       // 终审 I2：取数失败 → 电费/云费整体失效，不保留上一窗口金额错挂窗口
       if (tot) tot.innerHTML = '—';
@@ -418,10 +455,14 @@
     }
     if (cc) {
       // 云费（报告窗口）与电费（device_power 聚合区间）单列来源，不求和
-      var cost = _report && _report.totals && _report.totals.cost_estimate;
+      var ct = (_report && _report.totals) || null;
+      var cost = ct ? ct.cost_estimate : null;
       var costHtml = !_report
         ? '—'   // 终审 M3：报告未落定不显示「未计价」徽章
-        : (cost != null ? escHtml(fmtYuan(cost)) : '<span class="use-badge-warn">未计价</span>');
+        : (cost != null
+            ? escHtml(fmtYuan(cost)) +
+              (ct.cost_coverage === 'partial' ? '（部分未计价，下界）' : '')
+            : '<span class="use-badge-warn">未计价</span>');
       cc.innerHTML = '云费（' + escHtml(WIN_LABEL[_win]) + '报告）：' + costHtml +
         ' · 电费见上（聚合区间与报告窗口可不同，不与云费求和）';
     }
@@ -444,7 +485,7 @@
   /* ── 公共 API ── */
   window.ifUsage = {
     setWindow: setWindow,
-    refresh: function () { fetchAll(); },
+    refresh: function () { fetchAll(true); },
   };
 
   /* 全局刷新按钮触达用量页（覆盖 monitor.js 旧卡注册——旧卡已由 D2 撤除） */
@@ -464,7 +505,8 @@
     /* 认领/删除成功（monitor.js 派发）→ 报告重取，分解表换新 */
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('iff-agents-changed', function () {
-        if (isActive()) fetchAll();
+        // 认领后必须换新（在途报告是认领前快照）：强制绕过 M1 去重
+        if (isActive()) fetchAll(true);
       });
     }
   }
@@ -475,6 +517,11 @@
 
   if (store && typeof store.on === 'function') {
     store.on('tab_active', function () { syncVisibility(); });
+  }
+  /* 主题切换：IFCharts 已 dispose+重建实例，本模块需重新注入数据
+   *（D2 起 monitor.js 不再为用量页代持这个回调——I3） */
+  if (window.IFCharts && typeof window.IFCharts.onThemeChange === 'function') {
+    window.IFCharts.onThemeChange(function () { renderAll(); });
   }
   if (isActive()) fetchAll();
 })();

@@ -170,13 +170,25 @@ assert.ok(window.ifUsage, 'usage.js must expose window.ifUsage');
 const drain = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
 
 async function run() {
+  const captures = [];
   await drain();
   for (const step of (input.steps || [])) {
     if (step.seedStore) for (const [k, v] of Object.entries(step.seedStore)) window.store.set(k, v);
     if (step.click) el(step.click)._fire('click');
     if (step.fire) el(step.fire[0])._fire(step.fire[1]);
-    if (step.flushReport !== undefined) {
-      const idx = step.flushReport;
+    if (step.capture) {
+      captures.push({
+        kpiReq: el('useKpiReq').innerHTML,
+        kpiCost: el('useKpiCost').innerHTML,
+        metaLine: el('useMetaLine').textContent,
+        trendEmpty: el('useTrendEmpty').style.display,
+        modelTable: el('useModelTable').innerHTML,
+        powerNote: el('usePowerNote').textContent,
+        powerEmpty: el('usePowerEmpty').style.display,
+      });
+    }
+    if (step.flushReport !== undefined || step.flushPower !== undefined) {
+      const idx = step.flushReport !== undefined ? step.flushReport : step.flushPower;
       assert.ok(pending[idx], 'no pending fetch #' + idx);
       pending[idx].done = true;
       pending[idx].resolve({ ok: true, status: 200, json: async () => pending[idx].spec.json });
@@ -188,7 +200,7 @@ async function run() {
   }
   await drain();
   const out = {
-    reportReqs, powerReqs, snapshotFetches,
+    reportReqs, powerReqs, snapshotFetches, captures,
     pendingCount: pending.filter((p) => !p.done).length,
     chartUpdates, created,
     kpiReq: el('useKpiReq').innerHTML,
@@ -370,6 +382,64 @@ def test_late_window_response_discarded(tmp_path):
     assert out["winOn"] == ["24h"]
 
 
+def test_window_switch_in_flight_shows_loading_not_old_numbers(tmp_path):
+    """I2：切窗在途期不得把旧窗口数字挂在新窗口标签下——清旧数画加载态，
+    新窗两路落定才出数。"""
+    out = _run_harness(tmp_path, {
+        "reports": [{"wait": True, "json": _report(win="24h", requests=11)},
+                    {"wait": True, "json": _report(win="7d", requests=99)}],
+        "powers": [{"wait": True, "json": _power(gran="day")},
+                   {"wait": True, "json": _power(gran="week")}],
+        "steps": _DEFAULT_SEED + [
+            {"click": "useWin-7d"},          # pending[2]=report 7d / [3]=power week
+            {"capture": True},
+            {"flushReport": 2},
+            {"flushPower": 3},
+        ],
+    })
+    mid = out["captures"][0]
+    assert "11" not in mid["kpiReq"] and "99" not in mid["kpiReq"]
+    assert "—" in mid["kpiReq"]
+    assert "正在读取" in mid["metaLine"]
+    assert mid["trendEmpty"] == "none"          # 加载态不呈「暂无请求」假空
+    assert "skeleton" in mid["modelTable"]
+    # 电费卡同为加载态，不得声称「功耗不可用/覆盖不足」
+    assert "正在读取" in mid["powerNote"]
+    assert "不可用" not in mid["powerNote"]
+    assert mid["powerEmpty"] == "none"
+    assert "99" in out["kpiReq"]                # 新窗落定才出数
+    assert out["winOn"] == ["7d"]
+
+
+def test_same_window_in_flight_not_refetched(tmp_path):
+    """M1：同窗口在途重复触发（装载回放 / 离页回页）不重复取数。"""
+    out = _run_harness(tmp_path, {
+        "reports": [{"wait": True, "json": _report()}],
+        "powers": [{"wait": True, "json": _power()}],
+        "steps": [
+            {"seedStore": {"tab_active": "tab-monitor.usage"}},   # 首取在途
+            {"seedStore": {"tab_active": "tab-status"}},         # 离页
+            {"seedStore": {"tab_active": "tab-monitor.usage"}},  # 回页（仍在途）
+        ],
+    })
+    assert len(out["reportReqs"]) == 1
+    assert len(out["powerReqs"]) == 1
+
+
+def test_initial_loading_state_not_false_empty(tmp_path):
+    """M4：首报未到前 meta 呈「正在读取…」，不呈「0 行」/「暂无请求」。"""
+    out = _run_harness(tmp_path, {
+        "reports": [{"wait": True, "json": _report()}],
+        "powers": [{"wait": True, "json": _power()}],
+        "steps": _DEFAULT_SEED + [{"capture": True}],
+    })
+    mid = out["captures"][0]
+    assert "正在读取" in mid["metaLine"]
+    assert "0 行" not in mid["metaLine"]
+    assert mid["trendEmpty"] == "none"
+    assert "—" in mid["kpiReq"]
+
+
 # ── KPI 契约 ─────────────────────────────────────────────────────
 
 def test_kpi_cache_share_null_shows_no_data_not_zero(tmp_path):
@@ -393,6 +463,41 @@ def test_kpi_cost_unpriced_badge_not_zero_yuan(tmp_path):
     })
     assert "¥0.00" not in out["kpiCost"]
     assert "未计价" in out["kpiCost"]
+
+
+def test_kpi_cost_partial_coverage_marked_as_lower_bound(tmp_path):
+    """I1：coverage=partial → 金额旁披露「部分未计价 · 下界」（KPI 与云费卡）。"""
+    out = _run_harness(tmp_path, {
+        "reports": [{"json": _report(cost=0.0003, coverage="partial")}],
+        "powers": [{"json": _power()}],
+        "steps": _DEFAULT_SEED,
+    })
+    assert "部分" in out["kpiCost"] and "下界" in out["kpiCost"]
+    assert "部分" in out["cloudCost"]
+
+
+def test_model_and_agent_partial_cost_marked_lower_bound(tmp_path):
+    """I1（行级）：模型/客户端 cost_coverage=partial → 金额旁「（下界）」；
+    未计价仍为「未计价」，不混淆。"""
+    m_priced, m_partial, m_free = _model("glm-5"), _model("deepseek-v4"), _model("qwen3")
+    m_priced["cost_estimate"] = 0.0002
+    m_priced["cost_coverage"] = "priced"
+    m_partial["cost_estimate"] = 0.0001
+    m_partial["cost_coverage"] = "partial"
+    m_free["cost_estimate"] = None
+    m_free["cost_coverage"] = None
+    a_partial = _agent("alice")
+    a_partial["cost_estimate"] = 0.0001
+    a_partial["cost_coverage"] = "partial"
+    out = _run_harness(tmp_path, {
+        "reports": [{"json": _report(models=[m_priced, m_partial, m_free],
+                                     agents=[a_partial])}],
+        "powers": [{"json": _power()}],
+        "steps": _DEFAULT_SEED,
+    })
+    assert "（下界）" in out["modelTable"]
+    assert "未计价" in out["modelTable"]
+    assert "（下界）" in out["agentTable"]
 
 
 def test_kpi_cache_label_distinguishes_response_cache(tmp_path):
