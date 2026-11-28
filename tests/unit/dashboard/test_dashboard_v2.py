@@ -923,30 +923,24 @@ def test_monitor_power_card_contract():
 
 
 def test_inference_structure():
-    """推理页 DOM 契约：网关控制卡 + 缓存控件 + 速率限制 + 三组模型容器。
+    """推理页 DOM 契约：三组模型容器 + 部署入口（E2：网关控制卡迁设置页）。
 
     断言 get_html() 含：
-      - #gwCard（网关控制卡）
-      - #cacheToggle（LRU 缓存开关按钮）
-      - #cacheHits（缓存信息标签）
-      - #rlMeta（速率限制元信息）
       - 三组模型容器（独占/共享/空闲）
-    """
+      - #infDeployCard（部署入口卡）
+    网关控制卡（gwCard/cacheToggle/cacheHits/rlMeta）位置契约归
+    test_config_routes.py::TestGwCardFragment（settings.html 持有，
+    models.html 无重复操作位）。"""
     html = _html()
     for el in (
-        'id="gwCard"',
-        'id="cacheToggle"',
-        'id="cacheHits"',
-        'id="rlMeta"',
         'id="infExclGroup"',
         'id="infShrdGroup"',
         'id="infFreeGroup"',
+        'id="infDeployCard"',
     ):
         assert el in html, "missing inference contract id: %s" % el
     # 部署入口按钮（data-action 契约）
     assert 'data-action="goto-deploy"' in html, "missing deploy entry button"
-    # 缓存开关 data-action 契约
-    assert 'data-action="cache-toggle"' in html, "missing cache toggle data-action"
 
 
 def test_inference_js_present():
@@ -966,8 +960,7 @@ def test_inference_js_present():
     # 四个模型操作端点契约
     for ep in ("'/switch'", "'/stop'", "'/sleep'", "'/wake'"):
         assert ep in html, "inference.js missing endpoint: %s" % ep
-    # 缓存开关端点契约
-    assert "'/admin/cache/toggle'" in html, "inference.js missing cache toggle endpoint"
+    # E2：/admin/cache/toggle 随网关卡迁 settings.js（契约归 test_config_routes.py）
     # sync_meta 订阅（snapshot 到达时刷新）
     assert "store.on('sync_meta'" in html or "window.store.on('sync_meta'" in html
     # admin header 调用（UI.adminHeaders，R6）
@@ -1007,8 +1000,9 @@ def test_inference_cache_hits_from_snapshot_stats():
     仍锁死的纪律：
       * 不得出现 hit_rate（命中率 = hits/requests 无意义分母，禁止臆造）
       * 不得 fetch /api/metrics（数据走 snapshot 3s 轮询，不新增端点）
-      * 缓存关闭 / 字段缺失时回退「状态 + 上限 500 条」信息性标签"""
-    js = (ROOT / "inferfabric" / "dashboard" / "js" / "inference.js").read_text(encoding="utf-8")
+      * 缓存关闭 / 字段缺失时回退「状态 + 上限 500 条」信息性标签
+    E2：渲染逻辑随网关卡自 inference.js 迁 settings.js（断言源同步改）。"""
+    js = (ROOT / "inferfabric" / "dashboard" / "js" / "settings.js").read_text(encoding="utf-8")
     # 命中计数走 snapshot 真字段（cache_stats），不得臆造 hit_rate
     assert "cache_stats" in js, "cacheHits must read hits from snapshot cache_stats (plan A)"
     assert "hit_rate" not in js, "inference.js fabricates hit_rate (forbidden)"
@@ -1030,19 +1024,18 @@ def test_inference_no_new_api():
     """推理 TAB 不得新增任何 API 端点（R10/R11：API 冻结）。
 
     inference.js 的 fetch 调用必须仅指向既有端点：
-    /switch /stop /sleep /wake /admin/cache/toggle，
-    以及 R-AS 有意新增的 /admin/auto-switch/toggle（自动切换开关，
-    用户明确要求置于推理 tab，非冻结违规），
+    /switch /stop /sleep /wake，
     以及场景控件（任务：iff tune Dashboard 落地，用户批准）有意新增的
     /admin/tune（POST 应用场景并重启；同族 GET /admin/tune/scenarios 与
     /admin/tune/preview 经 adminGet 拼接 query 调用，非字面 fetch，不受本断言约束）。
+    E2：/admin/cache/toggle 与 /admin/auto-switch/toggle 随网关卡迁 settings.js，
+    不再是本模块的合法端点（迁入后的合法性由 test_config_routes.py 锁定）。
     不得出现 /api/cache-hits /api/rate-limit 等未授权新端点。"""
     js = (ROOT / "inferfabric" / "dashboard" / "js" / "inference.js").read_text(encoding="utf-8")
     import re
     # 提取所有 fetch 调用的 URL
     urls = re.findall(r"fetch\(\s*['\"]([^'\"]+)['\"]", js)
-    allowed = {'/switch', '/stop', '/sleep', '/wake', '/admin/cache/toggle',
-               '/admin/auto-switch/toggle', '/admin/tune'}
+    allowed = {'/switch', '/stop', '/sleep', '/wake', '/admin/tune'}
     for u in urls:
         assert u in allowed, (
             "inference.js fetches non-allowed endpoint %r (API must stay frozen)" % u
@@ -1526,9 +1519,10 @@ def test_gateway_rate_limit_is_readonly_indicator():
       * 副标题展示实际生效的并发排队上限 + RPM 门状态（server_rpm 优先）
       * 刻意不做开关：不得新增 rate-limit 的 data-action 按钮 / admin toggle 端点
         （配置改动仍走 iff.yaml + 重启 proxy，无热加载）
-      * 字段缺失（旧 proxy / 异常）→ 回退静态标签「配置见 iff.yaml」不白屏"""
-    js = (ROOT / "inferfabric" / "dashboard" / "js" / "inference.js").read_text(encoding="utf-8")
-    html = (ROOT / "inferfabric" / "dashboard" / "fragments" / "models.html").read_text(encoding="utf-8")
+      * 字段缺失（旧 proxy / 异常）→ 回退静态标签「配置见 iff.yaml」不白屏
+    E2：渲染逻辑与宿主 fragment 随网关卡迁 settings.js / settings.html。"""
+    js = (ROOT / "inferfabric" / "dashboard" / "js" / "settings.js").read_text(encoding="utf-8")
+    html = (ROOT / "inferfabric" / "dashboard" / "fragments" / "settings.html").read_text(encoding="utf-8")
 
     # 数据源：必须读 snapshot 的 rate_limit 字段（非写死）
     assert "rate_limit" in js, "renderGateway must read snapshot local_models.rate_limit"

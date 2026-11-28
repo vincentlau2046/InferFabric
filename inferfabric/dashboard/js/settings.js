@@ -275,6 +275,130 @@
     });
   }
 
+  /* ── 网关控制卡 + 关于卡（E2 自 inference.js 迁入：数据源/行为不变，位置改设置页） ── */
+  var CACHE_MAXSIZE = 500;
+
+  function renderGateway() {
+    var lm = store.get('local_models') || {};
+    var cacheOn = !!lm.cache_enabled;
+
+    // #cacheHits — LRU 生效可见性（方案 A）：真计数器来自 snapshot
+    // local_models.cache_stats（ResponseCache.stats()：命中次数 / 在用条目
+    // / 上限）。缓存关闭或字段缺失时回退「状态 + 上限」信息性标签。
+    var stats = (lm.cache_stats && typeof lm.cache_stats === 'object') ? lm.cache_stats : null;
+    var cacheLabel = $('cacheHits');
+    if (cacheLabel) {
+      if (cacheOn && stats) {
+        cacheLabel.textContent = 'LRU 缓存 · 开 · 命中 ' + UI.fmtNum(stats.hits || 0) +
+          ' 次 · 在用 ' + (stats.size || 0) + '/' + (stats.max || CACHE_MAXSIZE) + ' 条';
+      } else {
+        cacheLabel.textContent = 'LRU 缓存 · ' + (cacheOn ? '开' : '关') + ' · 上限 ' + CACHE_MAXSIZE + ' 条';
+      }
+    }
+
+    // #cacheToggle — 按钮文本随状态翻转
+    var tog = $('cacheToggle');
+    if (tog) {
+      tog.textContent = cacheOn ? '关闭' : '开启';
+      tog.setAttribute('aria-pressed', String(cacheOn));
+      tog.classList.toggle('btn-pri', !cacheOn);
+      tog.classList.toggle('btn-sec', cacheOn);
+    }
+
+    // #autoSwitchMeta / #autoSwitchToggle — R-AS 自动切换（snapshot local_models.auto_switch）
+    // source: env=环境变量锁定（重启后回到 env 值）/ file=iff.yaml / default=默认开
+    var as = (lm.auto_switch && typeof lm.auto_switch === 'object') ? lm.auto_switch : null;
+    var asOn = !!(as && as.enabled);
+    var asSrcLabel = { env: 'env 锁定', file: 'iff.yaml', default: '默认' }[as ? as.source : ''] || '默认';
+    var asMeta = $('autoSwitchMeta');
+    if (asMeta) {
+      asMeta.textContent = '自动切换 · ' + (asOn ? '开' : '关') + ' · 来源 ' + asSrcLabel;
+    }
+    var asTog = $('autoSwitchToggle');
+    if (asTog) {
+      asTog.textContent = asOn ? '关闭' : '开启';
+      asTog.setAttribute('aria-pressed', String(asOn));
+      asTog.classList.toggle('btn-pri', !asOn);
+      asTog.classList.toggle('btn-sec', asOn);
+    }
+
+    // #rlMeta/#rlBadge — R11b：速率限制只读指示器（snapshot local_models.rate_limit）
+    // 徽章：observe=warn「观察中」（超限只记日志）/ reject=ok「生效中」（超限 429）；
+    // 副标题：实际生效的并发排队上限 + RPM 门状态。字段缺失（旧 proxy/异常）→ 回退
+    // 静态标签「配置见 iff.yaml」。刻意无按钮/action：配置改动走 iff.yaml + 重启。
+    var rlData = (lm.rate_limit && typeof lm.rate_limit === 'object') ? lm.rate_limit : null;
+    var rlMeta = $('rlMeta');
+    var rlBadge = $('rlBadge');
+    var rlBadgeText = $('rlBadgeText');
+    if (!rlData) {
+      // 字段缺失（旧 proxy / 异常）→ 回退静态标签（不白屏）
+      if (rlMeta) rlMeta.textContent = '配置见 iff.yaml';
+      if (rlBadge) rlBadge.className = 'badge';
+      if (rlBadgeText) rlBadgeText.textContent = '—';
+    } else {
+      // RPM 门：server_rpm 优先（整站门）；=0 时看 model_rpm_default（每模型门）；都 0 → 关
+      // （global_max_concurrent 为 describe() 预留契约字段，当前 UI 不渲染，勿误删）
+      var rpmText = rlData.server_rpm > 0 ? '每分钟限流 ≤ ' + rlData.server_rpm + ' 次'
+        : (rlData.model_rpm_default > 0 ? '每分钟限流 ≤ ' + rlData.model_rpm_default + ' 次（每模型）'
+                                        : '每分钟限流 关');
+      var concText = (rlData.max_concurrent > 0) ? '并发排队 ' + rlData.max_concurrent + ' 路' : '并发排队 关';
+      if (rlMeta) rlMeta.textContent = concText + ' · ' + rpmText;
+      var isReject = rlData.mode === 'reject';
+      if (rlBadge) rlBadge.className = 'badge ' + (isReject ? 'ok' : 'warn');
+      if (rlBadgeText) rlBadgeText.textContent = isReject ? '生效中' : '观察中';
+    }
+  }
+
+  /* 关于卡：版本（snapshot.system.version）+ 快照 rev（sync_meta.rev，etag 前 8 位）。
+   * 字段缺失 → 「—」占位，不白屏。 */
+  function renderAbout() {
+    var sys = store.get('system') || {};
+    var ver = $('aboutVersion');
+    if (ver) ver.textContent = sys.version ? 'v' + sys.version : '—';
+    var sm = store.get('sync_meta') || {};
+    var rev = $('aboutRev');
+    if (rev) rev.textContent = sm.rev || '—';
+  }
+
+  function renderGatewayAbout() {
+    renderGateway();
+    renderAbout();
+  }
+
+  /* ── 缓存开关切换 ── */
+  async function toggleCache() {
+    try {
+      var res = await fetch('/admin/cache/toggle', {
+        method: 'POST',
+        headers: UI.adminHeaders(),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var j = await res.json();
+      UI.toast(j && j.cache_enabled ? '缓存已开启' : '缓存已关闭', 'ok');
+      store.forceRefresh();
+    } catch (e) {
+      UI.toast('缓存切换失败: ' + (e && e.message ? e.message : e), 'error');
+    }
+  }
+
+  /* ── 自动切换开关（R-AS：立即生效，无需重启 proxy） ── */
+  async function toggleAutoSwitch() {
+    try {
+      var res = await fetch('/admin/auto-switch/toggle', {
+        method: 'POST',
+        headers: UI.adminHeaders(),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var j = await res.json();
+      var msg = j && j.auto_switch ? '自动切换已开启' : '自动切换已关闭';
+      if (j && j.hint) UI.toast(msg + '（' + j.hint + '）', 'info');
+      else UI.toast(msg, 'ok');
+      store.forceRefresh();
+    } catch (e) {
+      UI.toast('自动切换切换失败: ' + (e && e.message ? e.message : e), 'error');
+    }
+  }
+
   /* ── 事件委托（无 inline onclick） ── */
   function onClick(ev) {
     var btn = ev.target.closest('[data-action]');
@@ -284,6 +408,8 @@
     else if (act === 'st-disable') doEnable(false);
     else if (act === 'st-set-pw') doConsoleSet();
     else if (act === 'st-pw-change') doPasswordChange();
+    else if (act === 'cache-toggle') toggleCache();
+    else if (act === 'auto-switch-toggle') toggleAutoSwitch();
     else if (act === 'st-copy-key') {
       var el = $('stRevealToken');
       if (el && el.textContent) {
@@ -302,6 +428,7 @@
   window.tabRenderers['tab-settings'] = function () {
     clearReveal();          // 每次进入先清空（迟到响应由代次守卫丢弃）
     loadStatus();
+    renderGatewayAbout();   // 网关控制卡 + 关于卡（E2 迁入）
   };
   if (store && store.on) {
     store.on('tab_active', function (tab) {
@@ -310,9 +437,16 @@
       if (on) {
         clearReveal();
         loadStatus();
+        renderGatewayAbout();
       } else {
         clearReveal();   // 切页不留明文
       }
+    });
+    // snapshot 到达时刷新网关控制卡（cache_stats 命中数等实时字段）
+    store.on('sync_meta', function () {
+      var on = (store && typeof store.isGroupActive === 'function')
+        ? store.isGroupActive('tab-settings') : false;
+      if (on) renderGatewayAbout();
     });
   }
   document.addEventListener('click', function (ev) {
@@ -321,4 +455,6 @@
   window.doEnable = doEnable;
   window.doConsoleSet = doConsoleSet;
   window.doPasswordChange = doPasswordChange;
+  window.toggleCache = toggleCache;
+  window.toggleAutoSwitch = toggleAutoSwitch;
 })();

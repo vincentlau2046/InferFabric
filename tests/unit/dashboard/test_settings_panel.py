@@ -35,8 +35,10 @@ const confirms = [];
 const elements = {};
 function el(id) {
   if (!elements[id]) {
-    elements[id] = {id, textContent: '', className: '', value: '',
+    elements[id] = {id, textContent: '', className: '', value: '', attrs: {},
       style: {}, focus(){}, addEventListener(){},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
       classList: {add(){}, remove(){}, toggle(){}}};
   }
   return elements[id];
@@ -62,8 +64,14 @@ const window = {
     confirm: (opts) => { confirms.push(opts);
                          if (input.confirmOk !== false && opts.onOk) opts.onOk(); },
     icon: () => '',
+    fmtNum: (n) => String(n),
   },
-  store: {on: () => {}, get: () => null},
+  store: {on: () => {},
+          get: (k) => (input.snapshot && input.snapshot[k] !== undefined)
+                      ? input.snapshot[k] : null,
+          isGroupActive: () => false,
+          forceRefresh: () => { calls.push({url: '__forceRefresh',
+                                            method: 'INTERNAL'}); }},
 };
 const docListeners = {};
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
@@ -97,7 +105,8 @@ window.fireClick = (targetId, attrs) => {
   for (let i = 0; i < 500; i++) await Promise.resolve();
   const dyn = {};
   for (const [id, e] of Object.entries(elements)) {
-    dyn[id] = {textContent: e.textContent, className: e.className, innerHTML: e.innerHTML};
+    dyn[id] = {textContent: e.textContent, className: e.className, innerHTML: e.innerHTML,
+               attrs: e.attrs};
   }
   console.log(JSON.stringify({html: dyn['setBody'] ? dyn['setBody'].innerHTML : '',
                               pwHtml: dyn['pwBody'] ? dyn['pwBody'].innerHTML : '',
@@ -118,12 +127,12 @@ def run_panel(tmp_path):
     harness.write_text(_HARNESS, encoding="utf-8")
 
     def run(routes, actions=None, seeds=None, admin_headers=None,
-            confirm_ok=True):
+            confirm_ok=True, snapshot=None):
         proc = subprocess.run(
             [node, str(harness), str(PANEL_JS)],
             input=json.dumps({"routes": routes, "actions": actions,
                               "seeds": seeds, "adminHeaders": admin_headers,
-                              "confirmOk": confirm_ok}),
+                              "confirmOk": confirm_ok, "snapshot": snapshot}),
             capture_output=True, text=True, timeout=30,
         )
         assert proc.returncode == 0, proc.stderr

@@ -1,5 +1,6 @@
 /* InferFabric Console — Inference tab (v2, Task 6)
- * 模型卡片网格（独占 / 共享 / 空闲 三组）+ 网关控制卡（LRU 缓存开关迁移至此）。
+ * 模型卡片网格（独占 / 共享 / 空闲 三组）。E2：网关控制卡（LRU 缓存/自动切换/
+ * 速率限制）已迁设置页（settings.js renderGateway），本模块不再持有。
  *
  * 数据源：
  *   - window.store  /api/snapshot 轮询结果
@@ -7,15 +8,9 @@
  *       sleep_states   — { name: sleep_label }（L2 休眠中的模型）
  *       services_info  — { name: { mode, type, port } }（活跃模型端口等）
  *       services_health— { name: health_str }
- *       local_models   — { cache_enabled, cache_stats: {hits,size,max}|null,
- *                          auto_switch: {enabled, source},
- *                          rate_limit: {mode, server_rpm, model_rpm_default,
- *                                       max_concurrent, global_max_concurrent}|null,
- *                          configured, discovered }（缓存开关 + LRU 生效计数
- *                          + 自动切换 R-AS + 速率限制只读指示 R11b）
+ *       local_models   — { configured, discovered, rate_limit, auto_switch }
+ *                          （E2：网关卡数据源已迁 settings.js，本模块不再读取）
  *   - POST /switch | /stop | /sleep | /wake  — 模型生命周期操作（admin header）
- *   - POST /admin/cache/toggle               — LRU 缓存开关（admin header）
- *   - POST /admin/auto-switch/toggle         — 自动切换开关（admin header，立即生效）
  *   - GET  /admin/tune/scenarios?model=      — 场景选择集 + 当前生效（D5：后端直读应用层文件）
  *   - GET  /admin/tune/preview?model=&preset=— 场景差异预览（diff + 超卖/MTP 告警）
  *   - POST /admin/tune {model,preset,restart}— 应用场景并重启（失败自动回滚）
@@ -27,14 +22,8 @@
  *   - 事件委托（无 inline onclick）；数字等宽 tabular-nums；零 emoji（SVG 图标）
  *   - 破坏性操作（stop）UI.confirm danger；switch/sleep/wake UI.confirm 写明后果
  *   - switch 依赖 store 既有的 switch_target → #switchOverlay 机制（overlay 自动出现）
- *   - cacheHits 展示 LRU 生效（方案 A）：开 → 命中 N 次 · 在用 size/max（snapshot
- *     cache_stats = ResponseCache.stats() 真计数器）；关 → 状态 + 上限 500
- *     （R10 旧契约「后端不暴露命中数」已作废 —— 计数器由后端真实提供，
- *      且缓存命中不再落 RequestLog，命中数成为唯一可见通道）
- *   - rlMeta/rlBadge 速率限制只读指示器（R11b，取代 R11 静态标签）：
- *     数据源 = snapshot local_models.rate_limit（DualGateLimiter.describe()）；
- *     徽章 observe=warn「观察中」/ reject=ok「生效中」；副标题 = 实际生效的
- *     并发排队上限 + RPM 门状态（server_rpm=0 且 model_rpm_default=0 → 「关」）。
+ *   - cacheHits / rlMeta 等网关卡展示纪律随卡片迁往 settings.js（方案 A 计数器、
+ *     R11b 只读指示契约不变，见 settings.js renderGateway 注释）。
  *     刻意不做开关：无按钮/无 action/无 admin 端点——配置在 iff.yaml rate_limit
  *     段，改动需重启 proxy（无热加载），徽章 title 提示这一点
  *   - autoSwitchMeta 展示自动切换来源（R-AS）：env 锁定 / iff.yaml / 默认；
@@ -83,9 +72,6 @@
   }
 
   function isVllm(type) { return type === 'vllm'; }
-
-  /* 缓存上限（response_cache.py:24 默认 maxsize=500）—— 常量，后端不暴露实时值 */
-  var CACHE_MAXSIZE = 500;
 
   /* ── 分组 ──
    * mode: 'exclusive' → 独占 / 'shared' → 共享 / 'none' → 空闲（CPU-only） */
@@ -245,78 +231,6 @@
     listEl.innerHTML = html;
   }
 
-  /* ── 网关控制卡：缓存状态 + 自动切换 + 速率限制 ── */
-  function renderGateway() {
-    var lm = store.get('local_models') || {};
-    var cacheOn = !!lm.cache_enabled;
-
-    // #cacheHits — LRU 生效可见性（方案 A）：真计数器来自 snapshot
-    // local_models.cache_stats（ResponseCache.stats()：命中次数 / 在用条目
-    // / 上限）。缓存关闭或字段缺失时回退「状态 + 上限」信息性标签。
-    var stats = (lm.cache_stats && typeof lm.cache_stats === 'object') ? lm.cache_stats : null;
-    var cacheLabel = $('cacheHits');
-    if (cacheLabel) {
-      if (cacheOn && stats) {
-        cacheLabel.textContent = 'LRU 缓存 · 开 · 命中 ' + UI.fmtNum(stats.hits || 0) +
-          ' 次 · 在用 ' + (stats.size || 0) + '/' + (stats.max || CACHE_MAXSIZE) + ' 条';
-      } else {
-        cacheLabel.textContent = 'LRU 缓存 · ' + (cacheOn ? '开' : '关') + ' · 上限 ' + CACHE_MAXSIZE + ' 条';
-      }
-    }
-
-    // #cacheToggle — 按钮文本随状态翻转
-    var tog = $('cacheToggle');
-    if (tog) {
-      tog.textContent = cacheOn ? '关闭' : '开启';
-      tog.setAttribute('aria-pressed', String(cacheOn));
-      tog.classList.toggle('btn-pri', !cacheOn);
-      tog.classList.toggle('btn-sec', cacheOn);
-    }
-
-    // #autoSwitchMeta / #autoSwitchToggle — R-AS 自动切换（snapshot local_models.auto_switch）
-    // source: env=环境变量锁定（重启后回到 env 值）/ file=iff.yaml / default=默认开
-    var as = (lm.auto_switch && typeof lm.auto_switch === 'object') ? lm.auto_switch : null;
-    var asOn = !!(as && as.enabled);
-    var asSrcLabel = { env: 'env 锁定', file: 'iff.yaml', default: '默认' }[as ? as.source : ''] || '默认';
-    var asMeta = $('autoSwitchMeta');
-    if (asMeta) {
-      asMeta.textContent = '自动切换 · ' + (asOn ? '开' : '关') + ' · 来源 ' + asSrcLabel;
-    }
-    var asTog = $('autoSwitchToggle');
-    if (asTog) {
-      asTog.textContent = asOn ? '关闭' : '开启';
-      asTog.setAttribute('aria-pressed', String(asOn));
-      asTog.classList.toggle('btn-pri', !asOn);
-      asTog.classList.toggle('btn-sec', asOn);
-    }
-
-    // #rlMeta/#rlBadge — R11b：速率限制只读指示器（snapshot local_models.rate_limit）
-    // 徽章：observe=warn「观察中」（超限只记日志）/ reject=ok「生效中」（超限 429）；
-    // 副标题：实际生效的并发排队上限 + RPM 门状态。字段缺失（旧 proxy/异常）→ 回退
-    // 静态标签「配置见 iff.yaml」。刻意无按钮/action：配置改动走 iff.yaml + 重启。
-    var rlData = (lm.rate_limit && typeof lm.rate_limit === 'object') ? lm.rate_limit : null;
-    var rlMeta = $('rlMeta');
-    var rlBadge = $('rlBadge');
-    var rlBadgeText = $('rlBadgeText');
-    if (!rlData) {
-      // 字段缺失（旧 proxy / 异常）→ 回退静态标签（不白屏）
-      if (rlMeta) rlMeta.textContent = '配置见 iff.yaml';
-      if (rlBadge) rlBadge.className = 'badge';
-      if (rlBadgeText) rlBadgeText.textContent = '—';
-    } else {
-      // RPM 门：server_rpm 优先（整站门）；=0 时看 model_rpm_default（每模型门）；都 0 → 关
-      // （global_max_concurrent 为 describe() 预留契约字段，当前 UI 不渲染，勿误删）
-      var rpmText = rlData.server_rpm > 0 ? '每分钟限流 ≤ ' + rlData.server_rpm + ' 次'
-        : (rlData.model_rpm_default > 0 ? '每分钟限流 ≤ ' + rlData.model_rpm_default + ' 次（每模型）'
-                                        : '每分钟限流 关');
-      var concText = (rlData.max_concurrent > 0) ? '并发排队 ' + rlData.max_concurrent + ' 路' : '并发排队 关';
-      if (rlMeta) rlMeta.textContent = concText + ' · ' + rpmText;
-      var isReject = rlData.mode === 'reject';
-      if (rlBadge) rlBadge.className = 'badge ' + (isReject ? 'ok' : 'warn');
-      if (rlBadgeText) rlBadgeText.textContent = isReject ? '生效中' : '观察中';
-    }
-  }
-
   /* ── 清理已不活跃模型的 uptime 记录 ── */
   function pruneUptime(models) {
     if (!models) return;
@@ -362,8 +276,6 @@
                 g.shared, sleepStates, servicesInfo, scenarioActive, null);
     renderGroup($('infFreeGroup'), $('infFreeCount'), $('infFreeList'),
                 g.none, sleepStates, servicesInfo, scenarioActive, null);
-
-    renderGateway();
   }
 
   window.renderInference = renderInference;
@@ -501,40 +413,6 @@
       run();
     }
   };
-
-  /* ── 缓存开关切换 ── */
-  async function toggleCache() {
-    try {
-      var res = await fetch('/admin/cache/toggle', {
-        method: 'POST',
-        headers: UI.adminHeaders(),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      var j = await res.json();
-      UI.toast(j && j.cache_enabled ? '缓存已开启' : '缓存已关闭', 'ok');
-      store.forceRefresh();
-    } catch (e) {
-      UI.toast('缓存切换失败: ' + (e && e.message ? e.message : e), 'error');
-    }
-  }
-
-  /* ── 自动切换开关（R-AS：立即生效，无需重启 proxy） ── */
-  async function toggleAutoSwitch() {
-    try {
-      var res = await fetch('/admin/auto-switch/toggle', {
-        method: 'POST',
-        headers: UI.adminHeaders(),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      var j = await res.json();
-      var msg = j && j.auto_switch ? '自动切换已开启' : '自动切换已关闭';
-      if (j && j.hint) UI.toast(msg + '（' + j.hint + '）', 'info');
-      else UI.toast(msg, 'ok');
-      store.forceRefresh();
-    } catch (e) {
-      UI.toast('自动切换切换失败: ' + (e && e.message ? e.message : e), 'error');
-    }
-  }
 
   /* ── 场景控件：选择 → 差异预览 → 应用并重启（POST /admin/tune） ──
    * D4：场景变更走进程内 API（写应用层 + 触发重启由 proxy 编排），CLI 侧
@@ -713,14 +591,6 @@
       if (!btn || !root.contains(btn) || btn.disabled) return;
       var act = btn.getAttribute('data-action');
 
-      if (act === 'cache-toggle') {
-        toggleCache();
-        return;
-      }
-      if (act === 'auto-switch-toggle') {
-        toggleAutoSwitch();
-        return;
-      }
       if (act === 'goto-deploy') {
         // 部署已并入能力包页「扩展 · 部署」段（2026-11-24 起收进 details 折叠）：
         // 切过去、先展开折叠段再滚动（评审 F1：closed details 内容不渲染，直接滚会落空）
