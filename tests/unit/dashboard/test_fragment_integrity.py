@@ -90,3 +90,26 @@ def test_legacy_delegation_roots_preserved():
     assert 'id="tab-inference"' in html
     # 全局遥测带保留在壳层
     assert 'id="telemetryRail"' in html
+
+# ── E2-C①：嵌套 fragment 缺失降级提示可见（终审 deferred 收口） ──
+
+
+def test_missing_nested_fragment_fallback_is_visible_view_sub():
+    """嵌套 fragment（config 五子页/wizard 等）缺失时的占位必须可见。
+
+    旧降级生成 div.tab-content（嵌套占位符位于父壳内部，view-sub 未置 on
+    → display:none，提示永不可见）。新降级 = section.view-sub.on（子页语义
+    对齐 + 强制可见），提示文案不变（⚠ + fragment 名 + 查看日志指引）。"""
+    frag = dash._missing_fragment_html("cloud", 6)
+    assert 'class="view-sub on"' in frag, "嵌套降级必须带 .on（可见性）"
+    assert 'data-sub="cloud"' in frag, "嵌套降级必须声明子页归属"
+    assert 'id="tab-cloud"' in frag
+    assert "加载失败" in frag and "cloud" in frag
+
+
+def test_missing_shell_fragment_fallback_is_tab_content():
+    """六区壳缺失降级保持 div.tab-content（壳语义不变）。"""
+    frag = dash._missing_fragment_html("models", 4)
+    assert 'class="tab-content"' in frag
+    assert 'id="tab-models"' in frag
+    assert "加载失败" in frag

@@ -1696,8 +1696,7 @@
       var el = ev.target.closest ? ev.target.closest('[data-action]') : null;
       if (!el || !root.contains(el)) return;
       handleAction(el, ev);
-    });
-    root.addEventListener('keydown', function (ev) {
+    });    root.addEventListener('keydown', function (ev) {
       var t = ev.target;
       var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
       // 输入框内：空格正常输入；仅 Enter 提交
@@ -1730,4 +1729,13 @@
       }
     });
   }
+
+  // E2-C②（终审 deferred 收口）：浏览器后退/前进（hashchange）关闭全部云模态。
+  // 模态挂在 body、与路由无关联 — hash 变化即视为用户离开当前交互；
+  // 三个 close 均幂等（无打开态 no-op），全部调用无副作用。
+  window.addEventListener('hashchange', function () {
+    closeAliasModal();
+    closeAttrsModal();
+    closeEditModal();
+  });
 })();

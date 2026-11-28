@@ -38,6 +38,23 @@ JS_MODULES = ["ui", "store", "router", "charts", "overview", "inference",
 # 但其事件委托/进度逻辑仍由 deploy.js 承载；deploy 不再是独立 fragment/tab）。
 
 
+def _missing_fragment_html(name: str, index: int) -> str:
+    """缺失 fragment 的占位降级（E2-C①：嵌套占位降级提示必须可见）。
+
+    - 六区壳（前 6 项）→ div.tab-content（壳语义不变）；
+    - 嵌套子 fragment（config 五子页 / wizard，index >= 6）→
+      section.view-sub.on（子页语义对齐 + .on 强制可见 — 旧实现生成
+      div.tab-content，嵌套占位符在父壳内部且 view-sub 未置 on，
+      display:none 使提示永不可见）。
+    """
+    hint = (f'<p style="padding:2em;color:#9ca3af;">⚠️ Fragment {name} '
+            f'加载失败，查看 iff 日志</p>')
+    if index < 6:
+        return (f'<div class="tab-content" id="tab-{name}">{hint}</div>')
+    return (f'<section class="view-sub on" data-sub="{name}" '
+            f'id="tab-{name}">{hint}</section>')
+
+
 def get_html() -> str:
     """组装 fragments → 返回完整 HTML。启动时缓存到内存。"""
     global _cached_html
@@ -46,15 +63,13 @@ def get_html() -> str:
     try:
         base = (_DASHBOARD_DIR / "base.html").read_text(encoding="utf-8")
         # 替换 fragment 占位符（六区壳 + 嵌套子 fragment，按 FRAGMENTS 顺序）
-        for frag_name in FRAGMENTS:
+        for frag_index, frag_name in enumerate(FRAGMENTS):
             frag_path = _DASHBOARD_DIR / "fragments" / f"{frag_name}.html"
             try:
                 frag = frag_path.read_text(encoding="utf-8")
             except FileNotFoundError:
                 log.warning("Dashboard fragment missing: %s", frag_path)
-                frag = f'<div class="tab-content" id="tab-{frag_name}">'
-                frag += f'<p style="padding:2em;color:#9ca3af;">⚠️ Fragment {frag_name} 加载失败，查看 iff 日志</p>'
-                frag += '</div>'
+                frag = _missing_fragment_html(frag_name, frag_index)
             base = base.replace(f"<!-- FRAGMENT:{frag_name} -->", frag)
         # 替换 CSS 占位符
         css_path = _DASHBOARD_DIR / "fragments" / "style.css"

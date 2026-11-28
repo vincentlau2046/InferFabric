@@ -54,6 +54,7 @@ const doc = {
 };
 const window = {
   tabRenderers: {},
+  addEventListener() {}, removeEventListener() {},
   UI: {
     toast: (m, k) => toasts.push({m, k}),
     adminHeaders: () => ({'Content-Type': 'application/json'}),
@@ -231,3 +232,15 @@ class TestWiring:
         assert "'goto-cloud-connect'" in js
         assert "navigate('config', 'cloud')" in js or \
                "navigate('config','cloud')" in js
+
+
+class TestModalHashclose:
+    def test_hashchange_closes_cloud_modals(self):
+        """E2-C②：浏览器后退/前进（hashchange）关闭全部云模态（终审 deferred）。
+
+        模态挂在 body、与路由无关联 — hash 变化即视为用户离开当前交互；
+        三个 close 均幂等（无打开态时 no-op），全部调用无副作用。"""
+        js = CLOUD_JS.read_text(encoding="utf-8")
+        assert "addEventListener('hashchange'" in js
+        for fn in ("closeAliasModal()", "closeAttrsModal()", "closeEditModal()"):
+            assert fn in js
