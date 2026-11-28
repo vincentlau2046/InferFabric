@@ -56,6 +56,9 @@
   var UPDATE_URL = '/admin/model-pools';
 
   var _revision = null;   // 最近渲染到的配置 revision（toggle CAS 用）
+  /* E1 视图切换（design 路由节「视图切换」）：卡片视图 / 链路树。
+   * 默认卡片；切换只翻可见性（不重建面板），轮询重建经装配读取保持所选视图。 */
+  var _viewMode = 'cards';
   var _loading = false;   // 在途渲染去重（避免连点刷新叠发请求）
   // v7.1.0 运营视图单一数据源：def（含 configured/load_error/raw）+ 双协议
   // 选择视图 + 候选运行态；编辑器（Task 6）以 _state.def.raw 为读-改-写基底
@@ -1130,8 +1133,20 @@
           + '</div>';
       }
       if (_actionError) html += bannerHtml();   // A3：行动横幅常驻
-      html += treeHtml(def, rt);
-      html += cardsHtml(def, st, rt, _catalog);
+      // E1 视图切换：两视图内容各自成容器，可见性随 _viewMode（切换直改
+      // DOM 不重建；重建装配在此读取模块态，视图选择跨轮询保持）
+      html += '<div class="mp-view-seg" role="group" aria-label="视图切换">'
+        + '<button type="button" class="mp-view-btn' + (_viewMode === 'cards' ? ' on' : '')
+        + '" id="mp-view-cards" data-mp-view="cards" aria-pressed="'
+        + (_viewMode === 'cards' ? 'true' : 'false') + '">卡片</button>'
+        + '<button type="button" class="mp-view-btn' + (_viewMode === 'tree' ? ' on' : '')
+        + '" id="mp-view-tree" data-mp-view="tree" aria-pressed="'
+        + (_viewMode === 'tree' ? 'true' : 'false') + '">链路树</button>'
+        + '</div>';
+      html += '<div id="mpTreeView"' + (_viewMode === 'tree' ? '' : ' class="mp-view-hidden"') + '>'
+        + treeHtml(def, rt) + '</div>';
+      html += '<div id="mpCardsView"' + (_viewMode === 'cards' ? '' : ' class="mp-view-hidden"') + '>'
+        + cardsHtml(def, st, rt, _catalog) + '</div>';
       box.innerHTML = html;
       startCountdown();
     } catch (e) {
@@ -1188,6 +1203,26 @@
   }
 
   // C2：故障时间线开合 — 展开态变化走重建（轴出现/消失是结构变化）
+  /* ── E1 视图切换：卡片 / 链路树（design 路由节）──
+     只翻容器可见性与按钮态，不重建面板（数据两视图同源共享）；
+     非法模式忽略（保持当前视图）。轮询重建在装配处读取 _viewMode。 */
+  function doMpSetView(mode) {
+    if (mode !== 'cards' && mode !== 'tree') return;
+    _viewMode = mode;
+    var tv = $('mpTreeView'), cv = $('mpCardsView');
+    if (tv) tv.className = (mode === 'tree') ? '' : 'mp-view-hidden';
+    if (cv) cv.className = (mode === 'cards') ? '' : 'mp-view-hidden';
+    var bc = $('mp-view-cards'), bt = $('mp-view-tree');
+    if (bc) {
+      bc.className = 'mp-view-btn' + (mode === 'cards' ? ' on' : '');
+      bc.setAttribute('aria-pressed', mode === 'cards' ? 'true' : 'false');
+    }
+    if (bt) {
+      bt.className = 'mp-view-btn' + (mode === 'tree' ? ' on' : '');
+      bt.setAttribute('aria-pressed', mode === 'tree' ? 'true' : 'false');
+    }
+  }
+
   async function doMpTimelineToggle(pool) {
     if (_timelineOpen[pool]) delete _timelineOpen[pool];
     else _timelineOpen[pool] = true;
@@ -1972,6 +2007,9 @@
       }
     }
     // Task 4：高级面板开合 + 面板内预览
+    // E1 视图切换（卡片/链路树）：只翻可见性，不重建面板
+    var vw = t.getAttribute('data-mp-view');
+    if (vw) { doMpSetView(vw); return; }
     var pt = t.getAttribute('data-mp-params-toggle');
     if (pt) { doMpParamsToggle(pt); return; }
     var pp = t.getAttribute('data-mp-params-preview');
@@ -2068,6 +2106,7 @@
   window.tabRenderers['tab-model-pools'] = renderModelPools;
   window.renderModelPools = renderModelPools;
   window.mpLinkState = linkState;
+  window.mpSetView = doMpSetView;   // E1 视图切换（测试/键盘流可达）
   window.mpTreeHtml = treeHtml;
   window.mpCardsHtml = cardsHtml;
   window.doMpToggle = doMpToggle;
