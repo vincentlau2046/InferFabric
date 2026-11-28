@@ -15,10 +15,21 @@
 import http.server
 import os
 import threading
+import urllib.request
 
 import pytest
 
 from inferfabric.health import _is_local_url, check_http_status, wait_http
+
+
+@pytest.fixture(autouse=True)
+def _reset_global_urlopen_opener():
+    """本模块的「死代理」用例会构建 urllib 全局 opener（urlopen 缓存，
+    携死端口代理）——不重置会污染同进程后续 urlopen（如
+    tests/integration/test_restart_smoke.py 连本机端口 → 假 Connection
+    refused）。测试间不继承代理状态。"""
+    yield
+    urllib.request._opener = None
 
 
 @pytest.mark.parametrize("url", [

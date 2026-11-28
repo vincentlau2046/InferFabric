@@ -18,14 +18,19 @@ let powerDraws = 0;
 let active = null;
 let models = [];
 const els = Object.fromEntries(['monPowerCost', 'monPowerMeta', 'monPowerEmpty',
-  'monKpis', 'monKpiModel'].map(id => [id, {innerHTML: '', textContent: '', style: {}}]));
+  'monKpis', 'monKpiModel', 'confirmModal', 'claimPattern', 'claimTitle',
+  'claimSample'].map(id => [id, {innerHTML: '', textContent: '', style: {}}]));
+const docHandlers = {click: []};
 const document = {
   getElementById: id => els[id] || null,
   querySelectorAll: () => [],
-  addEventListener: () => {},
+  addEventListener: (t, fn) => { (docHandlers[t] = docHandlers[t] || []).push(fn); },
 };
+const toasts = [];
 const window = {
-  UI: { skeleton: el => { el.innerHTML = 'loading'; }, fmtNum: String },
+  UI: { skeleton: el => { el.innerHTML = 'loading'; }, fmtNum: String,
+        toast: (msg, kind) => toasts.push({msg, kind}) },
+  CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
   IFCharts: {
     create: id => id,
     update: (id, opts) => {
@@ -44,22 +49,35 @@ const fetch = url => new Promise((resolve, reject) => requests.push({url, resolv
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {window, document, fetch, console});
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function run() {
-  if (scenario === 'power') {
+  if (scenario === 'usage-no-poll') {
+    // D 期终审 I3：旧卡退役后 monitor.js 不得再为用量页取数/轮询
     active = 'tab-monitor.usage';
     callbacks.tab_active();
-    const pending = requests.find(r => r.url === '/api/device_power?gran=hour');
-    active = 'tab-monitor.kpis';
-    callbacks.tab_active();
-    pending.resolve({ok: true, json: async () => ({available: true,
-      buckets: [{t: 1, avg_w: 42, cum_kwh: 0.6}], totals: {kwh: 0.6, yuan: 0.6}})});
+    callbacks.sync_meta();
+    callbacks.sync_meta();
     await tick();
-    const hidden = drawings.monPowerChart;
+    return {
+      powerCalls: requests.filter(r => r.url.indexOf('/api/device_power?') === 0).length,
+      agentCalls: requests.filter(r => r.url.indexOf('/api/agent-stats?') === 0).length,
+      latencyCalls: requests.filter(r => r.url.indexOf('/api/latency') === 0).length,
+      tokenCalls: requests.filter(r => r.url.indexOf('/api/token_stats') === 0).length,
+    };
+  }
+  if (scenario === 'claim-no-sample-reject' || scenario === 'claim-no-sample-empty') {
     active = 'tab-monitor.usage';
-    callbacks.tab_active();
-    callbacks.sync_meta();
-    callbacks.sync_meta();
-    return {hidden, shown: drawings.monPowerChart, cost: els.monPowerCost.textContent,
-      powerDraws, powerCalls: requests.filter(r => r.url.startsWith('/api/device_power?')).length};
+    const btn = { hasAttribute: k => k === 'data-claim', getAttribute: () => 'unknown',
+                  closest: (sel) =>
+                    sel === '[data-claim], [data-claim-ua], [data-del]' ? btn : null };
+    for (const fn of docHandlers.click || []) {
+      fn({ target: btn, preventDefault() {} });
+    }
+    const pending = requests.find(r => r.url.indexOf('/api/agent-stats?') === 0);
+    if (scenario === 'claim-no-sample-reject') pending.reject(new Error('boom'));
+    else pending.resolve({ ok: true, json: async () => ({ unassigned: [], totals: [] }) });
+    for (let i = 0; i < 8; i++) await tick();
+    return { modal: els.confirmModal.style.display || '',
+             pattern: (els.claimPattern.value || ''),
+             toasts: toasts.slice() };
   }
   active = 'tab-monitor.kpis';
   models = ['model-a']; callbacks.tab_active();
@@ -98,10 +116,25 @@ def monitor(tmp_path):
     return run
 
 
-def test_power_sample_arriving_off_page_draws_on_return(monitor):
-    out = monitor("power")
-    assert out == {"hidden": [], "shown": [42], "cost": "¥0.60",
-                   "powerDraws": 2, "powerCalls": 1}
+def test_usage_tab_no_legacy_polling(monitor):
+    """I3：usage 页由 usage.js 驱动（一个窗口 /api/monitor-report +
+    /api/device_power），monitor.js 旧卡函数不得在 tab 激活或 3s
+    sync_meta 时取数（旧 DOM 已退役，纯浪费网络）。"""
+    out = monitor("usage-no-poll")
+    assert out["powerCalls"] == 0, out
+    assert out["agentCalls"] == 0, out
+    assert out["latencyCalls"] == 0, out
+    assert out["tokenCalls"] == 0, out
+
+
+@pytest.mark.parametrize("scenario", ["claim-no-sample-reject", "claim-no-sample-empty"])
+def test_claim_without_real_sample_never_opens_match_all(monitor, scenario):
+    """I3/Important：按需取数失败或无未识别样本时不得开认领弹窗——
+    空样本会让 pattern 预填 `.*`（命中一切 UA），保存即 match-all 规则。"""
+    out = monitor(scenario)
+    assert out["modal"] != "block", out
+    assert out["pattern"] != ".*", out
+    assert out["toasts"] and out["toasts"][-1]["kind"] == "error", out
 
 
 @pytest.mark.parametrize("scenario", ["stale-kpi-error", "stale-kpi-success"])

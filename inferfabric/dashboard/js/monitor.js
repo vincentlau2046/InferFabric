@@ -947,18 +947,25 @@
    * 本地无价格（只花电费，已在 功耗/电费 卡）。 */
 
   /* ── 客户端 / Agent 用量卡函数（v6.5，布局 A：图左表右） ── */
-  function getAgentStats() {
-    // 热缓存 → 数据没变，跳过重绘（3s 轮询不闪图；与 Token/功耗卡同构）。
-    // fetch 落地（_agentCache 更新）/ 切档切 scope（清缓存）/ 切 tab → 强制重绘。
-    if (_agentCache && Date.now() - _agentLast < _AGENT_TTL) return;
-    if (_agentInflight) return;
+  function getAgentStats(done) {
+    // 热缓存 → 数据没变，跳过重绘；done 回调供认领弹窗按需取数（I3：
+    // 旧卡退役后不再随 tab 轮询预取，但认领样本 UA 仍依赖本响应）。
+    var fin = function () { if (typeof done === 'function') done(); };
+    if (_agentCache && Date.now() - _agentLast < _AGENT_TTL) { fin(); return; }
+    if (_agentInflight) {
+      // 在途：落地后再回调（不并发重复请求）
+      if (typeof done === 'function') {
+        setTimeout(function () { getAgentStats(done); }, 150);
+      }
+      return;
+    }
     _agentInflight = true;
     fetch('/api/agent-stats?granularity=' + _agentCfg.gran + '&scope=' + _agentCfg.scope,
           { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) { _agentCache = d; _agentLast = Date.now(); renderAgentCard(); })
       .catch(function (e) { console.warn('[monitor] /api/agent-stats failed:', e); })
-      .then(function () { _agentInflight = false; });
+      .then(function () { _agentInflight = false; fin(); });
   }
 
   function renderAgentTable(totals) {
@@ -1021,6 +1028,9 @@
 
   function renderAgentCard() {
     if (!usageActive()) return;
+    // D2：旧 Agent 卡已由 usage.js 用量页取代——DOM 不在（无 monAgentTable）
+    // 时不再渲染/建图，只保留 _agentCache 供认领弹窗取样本 UA（I3）
+    if (!document.getElementById('monAgentTable')) return;
     var d = _agentCache; if (!d) { getAgentStats(); return; }
     var emptyEl = $('monAgentEmpty');
     var have = d.window_requests > 0;
@@ -1072,11 +1082,27 @@
       if (btn.hasAttribute('data-claim')) {
         // data-claim 带 agent id（observed 残留如 smoke-tmp）或 'unknown'。
         // 取 unassigned 首个 UA 预填；observed 残留无 unassigned 条目时用 agent id 当样本。
+        // I3：旧卡退役后无 tab 预取——缓存缺失时先按需取一次再开弹窗
+        //（空样本会使 pattern 预填 `.*`，绝不能这样开认领）
         var claimAgent = btn.getAttribute('data-claim') || 'unknown';
-        var sampleUa = (_agentCache && _agentCache.unassigned && _agentCache.unassigned[0])
-          ? _agentCache.unassigned[0].ua : '';
-        if (!sampleUa && claimAgent !== 'unknown') sampleUa = claimAgent;
-        openClaimModal(sampleUa); return;
+        var open = function () {
+          var sampleUa = (_agentCache && _agentCache.unassigned && _agentCache.unassigned[0])
+            ? _agentCache.unassigned[0].ua : '';
+          if (!sampleUa && claimAgent !== 'unknown') sampleUa = claimAgent;
+          if (!sampleUa) {
+            // 无真样本时绝不能开弹窗：pattern 会预填 `.*`（命中一切 UA），
+            // 保存即创建 match-all 规则。agent-stats 失败或窗口内无未识别
+            // 记录（如 7d/30d 报告 vs hour 粒度 unassigned）都走这里。
+            if (UI && typeof UI.toast === 'function') {
+              UI.toast('暂无可认领样本（未识别记录不在当前统计窗口），请稍后重试', 'error');
+            }
+            return;
+          }
+          openClaimModal(sampleUa);
+        };
+        if (_agentCache) { open(); return; }
+        getAgentStats(open);
+        return;
       }
       if (btn.hasAttribute('data-del')) { delAgent(btn.getAttribute('data-del')); return; }
     });
@@ -1253,7 +1279,7 @@
   /* A2 修复轮：按内容节注册（store.forceRefresh 迭代 activeGroups 的伪组键）。
    * B2：tab-monitor.log 归请求工作台（requests.js 注册）；monitor 只留 hist。 */
   window.tabRenderers['tab-monitor.hist'] = renderHistTable;
-  window.tabRenderers['tab-monitor.usage'] = function () { renderPowerCard(); renderTokenChart(); getAgentStats(); };
+  /* 用量页渲染注册归 usage.js（D2 整页换新；I3：旧卡函数不再代持） */
   window.tabRenderers['tab-monitor.kpis'] = renderKpis;
 
   /* ── 订阅：sync_meta → 仅 monitor tab 活跃时刷新 ──
@@ -1261,23 +1287,14 @@
    * 不再有 GPU ring buffer 采样 push。 */
   store.on('sync_meta', function () {
     if (histActive()) renderHistTable();
-    if (usageActive()) { renderPowerCard(); renderTokenChart(); getAgentStats(); }
     if (kpisActive()) renderKpis();
+    // 用量页无轮询（D2 契约）：数据刷新入口 = usage.js 激活/切窗/全局刷新
   });
 
   store.on('tab_active', function () {
     // 进入视图/换子页：按可见内容节立即渲染（charts 可能需要 init）
     if (histActive()) renderHistTable();
-    if (usageActive()) {
-      renderPowerCard();
-      renderTokenChart();
-      getAgentStats();
-      // 延迟卡 + 功耗卡：TTL 缓存命中即时画 / 过期触发 fetch 落地后重绘
-      renderLatencyCards();
-      renderPowerCard();
-      // Agent 卡：切 tab 时图实例可能已重建，即便 TTL 命中也强制重画一次
-      if (_agentCache) renderAgentCard();
-    }
+    // 用量页由 usage.js 自身订阅 tab_active 取数（I3：此处不再预取旧卡数据）
     if (kpisActive()) renderKpis();
   });
 
@@ -1373,15 +1390,10 @@
   /* ── 主题变更：IFCharts 自动 dispose+重建，但我们需要重新注入数据 ── */
   if (IFCharts && typeof IFCharts.onThemeChange === 'function') {
     IFCharts.onThemeChange(function () {
-      // 重建后实例已更新，重新渲染所有图表注入数据；热缓存 guard 需复位否则被跳过
-      if (usageActive()) {
-        _pgranRendered = null;
-        _tokenRenderedAt = {};     // Token guard 复位（实例重建，强制重画）
-        renderPowerCard();
-        renderTokenChart();
-        if (_agentCache) renderAgentCard();
-        renderLatencyCards();
-      }
+      // 用量页图表的主题重注入由 usage.js 自行订阅（I3）；此处只复位旧卡
+      // 热缓存 guard，避免历史页残留实例被跳过重画
+      _pgranRendered = null;
+      _tokenRenderedAt = {};
     });
   }
 })();
