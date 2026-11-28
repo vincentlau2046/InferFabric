@@ -154,6 +154,20 @@
     actions += '<button type="button" class="btn btn-sec btn-sm" data-action="scenario" data-model="' + nm + '">' +
       UI.icon('gear', 14) + '场景</button>';
 
+    // 在池提示（E2-B1）：该模型出现在哪些池的哪一优先级（chip 双编码）+ 跳转路由页。
+    // 无在池关系的卡零池 UI（避免「不在池 = 异常」的误读）。
+    var pl = _poolIndex[name] || null;
+    var poolChips = '';
+    if (pl && pl.length) {
+      for (var pi = 0; pi < pl.length; pi++) {
+        poolChips += '<span class="badge mp-chip" title="在池 ' + escHtml(pl[pi].pool) +
+          ' · 优先级 P' + escHtml(String(pl[pi].priority)) + '">池 ' + escHtml(pl[pi].pool) +
+          ' · P' + escHtml(String(pl[pi].priority)) + '</span>';
+      }
+      actions += '<button type="button" class="btn btn-sec btn-sm" data-action="goto-pool"' +
+        ' title="查看模型池与优先级">在池 ' + pl.length + ' →</button>';
+    }
+
     // 建议启动徽标（仅推荐卡）
     var recBadge = (stopped && isRecommended)
       ? '<span class="badge warn" title="GPU 空闲，独占组首个停止模型">建议</span>'
@@ -191,6 +205,7 @@
           '<span class="if-card-title">' + escHtml(name) + '</span>' +
           '<span class="badge">' + escHtml(engineLabel(type)) + '</span>' +
           recBadge +
+          poolChips +
         '</div>' +
         '<div class="if-card-body">' + bodyHtml + '</div>' +
         '<div class="if-card-actions">' + actions + '</div>' +
@@ -279,7 +294,40 @@
   }
 
   window.renderInference = renderInference;
-  window.tabRenderers['tab-inference'] = renderInference;
+  window.tabRenderers['tab-inference'] = function () {
+    renderInference();
+    refreshPoolIndex();  // 每次进入模型页重取池索引（路由页改动即时反映）
+  };
+
+  /* ── 在池索引（E2-B1：模型卡「在池」提示的数据源） ──
+   * GET /admin/model-pools → pools{name → candidates[{kind,target,priority}]}；
+   * 本地候选 target=model_name。索引 local 名 → [{pool, priority}]。
+   * 云端候选 target=provider/model_id，不进本索引（绝不落到本地卡）。
+   * 取数失败静默（提示性 UI，不影响主清单渲染）。 */
+  var _poolIndex = {};
+
+  function buildPoolIndex(def) {
+    var idx = {};
+    var pools = (def && def.pools) || {};
+    Object.keys(pools).forEach(function (pname) {
+      (((pools[pname] || {}).candidates) || []).forEach(function (c) {
+        if (!c || c.kind !== 'local' || !c.target) return;
+        (idx[c.target] = idx[c.target] || []).push(
+          { pool: pname, priority: (c.priority == null ? '—' : c.priority) });
+      });
+    });
+    return idx;
+  }
+
+  function refreshPoolIndex() {
+    fetch('/admin/model-pools', { headers: UI.adminHeaders() })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (def) {
+        _poolIndex = def ? buildPoolIndex(def) : {};
+        renderInference();  // 索引落地后重渲染卡片（提示性 UI，重渲染幂等且廉价）
+      })
+      .catch(function () { _poolIndex = {}; });
+  }
 
   /* ── 订阅：snapshot 到达时刷新（仅推理页可见时） ── */
   function isInferenceActive() {
@@ -295,7 +343,10 @@
   store.on('tab_active', function (tab) {
     var on = (store && typeof store.isGroupActive === 'function')
       ? store.isGroupActive('tab-inference') : (tab === 'tab-inference');
-    if (on) renderInference();
+    if (on) {
+      renderInference();
+      refreshPoolIndex();  // 每次进入模型页重取池索引（路由页改动即时反映）
+    }
   });
 
   /* ── 模型操作：switch / stop / sleep / wake ── */
@@ -592,13 +643,34 @@
       var act = btn.getAttribute('data-action');
 
       if (act === 'goto-deploy') {
+        // E2-B1：部署入口 → 配置区·能力包（router 为唯一导航入口）。
         // 部署已并入能力包页「扩展 · 部署」段（2026-11-24 起收进 details 折叠）：
         // 切过去、先展开折叠段再滚动（评审 F1：closed details 内容不渲染，直接滚会落空）
-        store.switchTab('tab-packs');
+        if (window.ifRouter) window.ifRouter.navigate('config', 'packs');
         var det = document.querySelector('.pack-ext-details');
         if (det) det.open = true;
         var sec = document.getElementById('deploySection');
         if (sec) setTimeout(function () { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+        return;
+      }
+      if (act === 'goto-pool') {
+        // 在池提示跳转：路由页（模型池独立导航项，2026-11-27 三轮裁决）
+        if (window.ifRouter) window.ifRouter.navigate('routing', null);
+        return;
+      }
+      if (act === 'goto-cloud-connect') {
+        // 云端模型组 → 厂商连接与密钥（E2-B2：模型页只管"模型"，配置区只管"连接"）
+        if (window.ifRouter) window.ifRouter.navigate('config', 'cloud');
+        return;
+      }
+      if (act === 'cpm-toggle') {
+        // 云端模型行可路由开关（E2-B2）：复用 cloud.js 的 doCpmToggle
+        //（POST /admin/cloud/provider-models enable|disable + 重取渲染）
+        var cpv = btn.getAttribute('data-provider');
+        var ckc = btn.querySelector ? btn.querySelector('input') : null;
+        if (cpv && ckc && window.doCpmToggle) {
+          window.doCpmToggle(cpv, btn.getAttribute('data-model'), !!ckc.checked);
+        }
         return;
       }
       // 场景控件：所有模型卡可见（default 也是合法目标）

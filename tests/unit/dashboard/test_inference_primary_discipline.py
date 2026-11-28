@@ -69,14 +69,24 @@ const document = {
   body: { appendChild: () => {} },
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
-  window, document, fetch: async () => ({ ok: true, json: async () => ({}) }), console,
+  window, document,
+  fetch: async (url) => ({ ok: true, status: 200,
+                           json: async () => (input.routes && input.routes[url]) || {} }),
+  console,
 });
-window.tabRenderers['tab-inference']();
-console.log(JSON.stringify({
-  excl: els['infExclList'].innerHTML,
-  shrd: els['infShrdList'].innerHTML,
-  free: els['infFreeList'].innerHTML,
-}));
+(async () => {
+  window.tabRenderers['tab-inference']();
+  // 在池索引等异步取数落地后再读终态（微任务排空，同 settings harness 语义）
+  for (let i = 0; i < 500; i++) await Promise.resolve();
+  console.log(JSON.stringify({
+    excl: els['infExclList'].innerHTML,
+    shrd: els['infShrdList'].innerHTML,
+    free: els['infFreeList'].innerHTML,
+  }));
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
 """
 
 
@@ -88,10 +98,10 @@ def render_inference(tmp_path):
     harness = tmp_path / "inference_discipline_harness.js"
     harness.write_text(_HARNESS, encoding="utf-8")
 
-    def run(snapshot):
+    def run(snapshot, routes=None):
         proc = subprocess.run(
             [node, str(harness), str(INFERENCE_JS)],
-            input=json.dumps({"snapshot": snapshot}),
+            input=json.dumps({"snapshot": snapshot, "routes": routes or {}}),
             capture_output=True, text=True, timeout=15,
         )
         assert proc.returncode == 0, (
@@ -199,3 +209,76 @@ def test_nav_grouped_ia_and_aria_current():
 
     packs = (ROOT / "inferfabric" / "dashboard" / "fragments" / "packs.html").read_text(encoding="utf-8")
     assert 'id="deploySection"' in packs
+
+
+# ── E2-B1：模型卡「在池」关联提示 + 跳转路由页（design §3.2 模型页） ──
+
+def _pool_defs():
+    return {
+        "revision": 7,
+        "pools": {
+            "flash": {"enabled": True, "strategy": "priority_failover",
+                      "candidates": [
+                          {"kind": "local", "target": "model-b", "priority": 1},
+                          {"kind": "cloud", "target": "deepseek/deepseek-chat",
+                           "priority": 2},
+                      ]},
+            "max": {"enabled": True, "strategy": "first_only",
+                    "candidates": [
+                        {"kind": "local", "target": "model-a", "priority": 1},
+                    ]},
+        },
+    }
+
+
+class TestPoolHints:
+    def test_pooled_local_models_show_chips_and_jump(self, render_inference):
+        out = render_inference(_snapshot("idle"), routes={
+            "/admin/model-pools": _pool_defs()})
+        # model-b 在池 flash P1（独占组）；chip = 池名 + 优先级双编码
+        assert "池 flash" in out["excl"]
+        assert "P1" in out["excl"]
+        # model-a 在池 max P1
+        assert "池 max" in out["excl"]
+        # 跳转路由页入口（有在池关系的卡才有）
+        assert 'data-action="goto-pool"' in out["excl"]
+        assert out["excl"].count('data-action="goto-pool"') == 2
+
+    def test_cloud_candidate_never_labels_local_card(self, render_inference):
+        out = render_inference(_snapshot("idle"), routes={
+            "/admin/model-pools": _pool_defs()})
+        # 云端候选按 target=provider/model_id join，绝不落到本地卡
+        assert "deepseek" not in out["excl"]
+
+    def test_unpooled_model_has_no_pool_ui(self, render_inference):
+        out = render_inference(_snapshot("idle"), routes={
+            "/admin/model-pools": {"revision": 1, "pools": {}}})
+        assert 'data-action="goto-pool"' not in out["excl"]
+        assert "池 " not in out["excl"]
+
+    def test_shared_group_cards_get_hints_too(self, render_inference):
+        snap = _snapshot("idle")
+        snap["models"].append({"name": "model-b2", "mode": "shared",
+                               "active": False, "type": "vllm"})
+        defs = _pool_defs()
+        defs["pools"]["flash"]["candidates"].append(
+            {"kind": "local", "target": "model-b2", "priority": 3})
+        out = render_inference(snap, routes={"/admin/model-pools": defs})
+        assert "池 flash" in out["shrd"]
+        assert 'data-action="goto-pool"' in out["shrd"]
+
+
+class TestPoolNavWiring:
+    """跳转接线（源码断言，同 test_cloud_* 风格）：委托根在 #tab-inference。"""
+
+    def test_goto_pool_navigates_routing_view(self):
+        js = INFERENCE_JS.read_text(encoding="utf-8")
+        assert "'goto-pool'" in js
+        assert "navigate('routing'" in js
+
+    def test_goto_deploy_navigates_config_packs(self):
+        js = INFERENCE_JS.read_text(encoding="utf-8")
+        assert "navigate('config', 'packs')" in js or \
+               "navigate('config','packs')" in js
+        # 旧 switchTab('tab-packs') 直跳已废弃（router 为唯一导航入口）
+        assert "switchTab('tab-packs')" not in js

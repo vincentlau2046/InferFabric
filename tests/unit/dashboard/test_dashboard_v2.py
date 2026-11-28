@@ -1029,13 +1029,16 @@ def test_inference_no_new_api():
     /admin/tune（POST 应用场景并重启；同族 GET /admin/tune/scenarios 与
     /admin/tune/preview 经 adminGet 拼接 query 调用，非字面 fetch，不受本断言约束）。
     E2：/admin/cache/toggle 与 /admin/auto-switch/toggle 随网关卡迁 settings.js，
-    不再是本模块的合法端点（迁入后的合法性由 test_config_routes.py 锁定）。
+    不再是本模块的合法端点（迁入后的合法性由 test_config_routes.py 锁定）；
+    E2-B1 在池提示新增只读 GET /admin/model-pools（模型池管理页既有 API，
+    无新后端端点）。
     不得出现 /api/cache-hits /api/rate-limit 等未授权新端点。"""
     js = (ROOT / "inferfabric" / "dashboard" / "js" / "inference.js").read_text(encoding="utf-8")
     import re
     # 提取所有 fetch 调用的 URL
     urls = re.findall(r"fetch\(\s*['\"]([^'\"]+)['\"]", js)
-    allowed = {'/switch', '/stop', '/sleep', '/wake', '/admin/tune'}
+    allowed = {'/switch', '/stop', '/sleep', '/wake', '/admin/tune',
+               '/admin/model-pools'}
     for u in urls:
         assert u in allowed, (
             "inference.js fetches non-allowed endpoint %r (API must stay frozen)" % u
@@ -1184,11 +1187,13 @@ def _cloud_sources():
 
 def test_cloud_structure():
     """云端页 DOM 契约（spec §4.5）：预设网格 + 内联 Key 表单 + provider 表
-    + 手动配置表单 + 发现模型区。
+    + 手动配置表单。
 
     断言 get_html() 含契约 id（presetGrid, presetForm, provTable, cpName,
-    cpApiKey, cpOpenaiBase, cpAnthropicBase, cloudModels）与静态 data-action 值
-    （行级 provider-test/provider-delete/preset-select 由 cloud.js 动态渲染）。"""
+    cpApiKey, cpOpenaiBase, cpAnthropicBase）与静态 data-action 值
+    （行级 provider-test/provider-delete/preset-select 由 cloud.js 动态渲染）。
+    E2-B2：可路由模型清单（cloudModels）迁模型页·云端模型组（契约归
+    test_cloud_models_page.py::TestFragmentPlacement）。"""
     html = _html()
     for el in (
         'id="presetGrid"',       # 预设网格容器
@@ -1198,7 +1203,6 @@ def test_cloud_structure():
         'id="cpApiKey"',
         'id="cpOpenaiBase"',
         'id="cpAnthropicBase"',
-        'id="cloudModels"',      # 发现模型区
     ):
         assert el in html, "missing cloud contract id: %s" % el
     # 静态 data-action 契约

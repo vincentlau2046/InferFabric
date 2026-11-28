@@ -55,6 +55,19 @@
       </div>
     </section>
 
+    <!-- 云端模型组（E2-B2：自配置区·云端迁入 — 模型页只管"模型"，配置区只管"连接"）。
+         渲染 = cloud.js cloudRenderModels：按厂商分组卡（已连接 pill），
+         每行 = 可路由开关（复用 doCpmToggle）+ 已入池提示（join /admin/model-pools 云端候选）。 -->
+    <section class="inf-group" id="infCloudGroup">
+      <div class="inf-group-hdr">
+        <span class="inf-group-title">云端模型</span>
+        <span class="badge" id="cloudModelCount">0</span>
+      </div>
+      <div class="inf-card-grid" id="cloudModelsList">
+        <div class="skeleton"><div class="skeleton-row"></div></div>
+      </div>
+    </section>
+
     <!-- 部署入口（E2：部署配置归配置·能力包，gwCard 已迁设置页 — 本页无重复操作位） -->
     <div class="if-grid">
       <div class="col-8">
