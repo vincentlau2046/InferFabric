@@ -1,7 +1,9 @@
 /* InferFabric Console — Cloud TAB (v2.1, 模型策展)
  * 预设厂商网格（9 项，点击展开内联 API Key 表单）+ Provider 表
  * （行内 测试/发现/模型/删除，模型 = 行下内联策展面板）
- * + 手动配置表单 + 可路由模型列表。
+ * + 手动配置表单。
+ * E2-B2：可路由模型清单迁模型页·云端模型组（cloudRenderModels 按厂商分组渲染，
+ * 数据源不变；本页只管"连接"，模型页只管"模型"）。
  *
  * 策展语义（v6.1 Phase 1 白名单制；L2b 能力打标）：
  *   - 发现候选 = 上游 /models 快照，默认不勾、不路由 → 注销不路由
@@ -410,6 +412,11 @@
         });
         tbody.innerHTML = rows;
       }
+      // E2-B2：已入池提示数据源（与 provider 数据同轮取；失败静默 → 空索引）
+      try {
+        var pres = await fetch('/admin/model-pools', { headers: UI.adminHeaders() });
+        _cloudPoolIndex = pres.ok ? buildCloudPoolIndex(await pres.json()) : {};
+      } catch (_pe) { _cloudPoolIndex = {}; }
       cloudRenderModels(d);
     } catch (e) {
       fail(e.message || e);
@@ -1185,43 +1192,104 @@
     }
   }
 
-  /* ── 可路由模型列表（策展后 = 注册表；行内来源徽标） ── */
+  /* ── 云端模型区（E2-B2：自配置区·云端迁模型页 — 模型页只管"模型"） ──
+   * 按厂商分组卡（已连接 pill = key_env_set），每行 = 可路由开关（复用
+   * cpm-toggle → doCpmToggle）+ 已入池提示（join /admin/model-pools 云端候选，
+   * target = provider/model_id）。行集 = enabled_models ∪ model_specs ∪ 注册表，
+   * 勾选态 = 是否在可路由注册表（勾选即路由，与策展语义一致）。 */
+  var _cloudPoolIndex = {};   // 'provider/model_id' → [{pool, priority}]
+
+  function buildCloudPoolIndex(def) {
+    var idx = {};
+    var pools = (def && def.pools) || {};
+    Object.keys(pools).forEach(function (pname) {
+      (((pools[pname] || {}).candidates) || []).forEach(function (c) {
+        if (!c || c.kind !== 'cloud' || !c.target) return;
+        (idx[c.target] = idx[c.target] || []).push(
+          { pool: pname, priority: (c.priority == null ? '—' : c.priority) });
+      });
+    });
+    return idx;
+  }
+
   function cloudRenderModels(data) {
     var models = (data && data.models) || [];
     var count = $('cloudModelCount');
     if (count) count.textContent = UI.fmtNum(models.length) + ' 个可路由';
     var list = $('cloudModelsList');
     if (!list) return;
-    if (!models.length) {
-      list.innerHTML = '<div class="if-empty">暂无可路由模型 — 某 Provider 行点「模型」勾选候选或手填模型名</div>';
+    if (!_providers.length) {
+      list.innerHTML = '<div class="if-empty">暂无云端模型 — 到「连接与密钥」添加 Provider 并勾选模型' +
+        '<div style="margin-top:8px">' +
+        '<button type="button" class="btn btn-sec btn-sm" data-action="goto-cloud-connect">前往连接与密钥</button>' +
+        '</div></div>';
       return;
     }
-    // 来源索引：{provider: {mid: '发现'|'手填'|'配置声明'}}
-    var srcIndex = {};
-    _providers.forEach(function (p) {
-      var map = (srcIndex[p.name] = {});
-      (p.enabled_models || []).forEach(function (m) { map[m] = '发现'; });
-      (p.model_specs || []).forEach(function (s) { map[s.id] = s.manual ? '手填' : '配置声明'; });
-    });
-    var sorted = models.slice().sort(function (a, b) {
-      var pa = (a.provider || '') < (b.provider || '') ? -1 : (a.provider === b.provider ? 0 : 1);
-      if (pa !== 0) return pa;
-      return ((b.discovered_at || 0) - (a.discovered_at || 0));
+    // 可路由注册表：'provider/model_id' → 注册表行（协议可用性 chips 数据源）
+    var reg = {};
+    models.forEach(function (m) {
+      reg[(m.provider || '') + '/' + (m.model_id || m.id || '')] = m;
     });
     var html = '';
-    sorted.forEach(function (m) {
-      var src = ((srcIndex[m.provider] || {})[m.model_id || m.id]) || '发现';
-      var chips = '';
-      if (m.openai_available) chips += '<span class="cp-chip on">' + icon('check') + 'OpenAI</span>';
-      if (m.anthropic_available) chips += '<span class="cp-chip on">' + icon('check') + 'Anthropic</span>';
+    _providers.forEach(function (p) {
+      // 行集 = 发现候选 ∪ 手填/声明 specs ∪ 注册表内该厂商模型（并集去重）
+      var ids = [];
+      var seen = {};
+      (p.enabled_models || []).forEach(function (id) {
+        if (id && !seen[id]) { seen[id] = 1; ids.push(id); }
+      });
+      (p.model_specs || []).forEach(function (s) {
+        var id = (s && s.id) || s;
+        if (id && !seen[id]) { seen[id] = 1; ids.push(id); }
+      });
+      Object.keys(reg).forEach(function (k) {
+        var prefix = p.name + '/';
+        if (k.indexOf(prefix) === 0) {
+          var id = k.slice(prefix.length);
+          if (id && !seen[id]) { seen[id] = 1; ids.push(id); }
+        }
+      });
+      if (!ids.length) return;  // 无模型行 → 不出厂商空卡
+      var connected = !!p.key_env_set;
+      var rows = '';
+      ids.forEach(function (id) {
+        var key = p.name + '/' + id;
+        var inReg = !!reg[key];
+        var m = reg[key];
+        var chips = '';
+        if (m && m.openai_available) chips += '<span class="cp-chip on">' + icon('check') + 'OpenAI</span>';
+        if (m && m.anthropic_available) chips += '<span class="cp-chip on">' + icon('check') + 'Anthropic</span>';
+        var poolChips = '';
+        var pl = _cloudPoolIndex[key] || [];
+        for (var i = 0; i < pl.length; i++) {
+          poolChips += '<span class="badge mp-chip" title="在池 ' + esc(pl[i].pool) +
+            ' · 优先级 P' + pl[i].priority + '">池 ' + esc(pl[i].pool) +
+            ' · P' + pl[i].priority + '</span>';
+        }
+        rows +=
+          '<label class="cpm-item' + (inReg ? '' : ' cpm-off') + '"' +
+            ' data-action="cpm-toggle" data-provider="' + esc(p.name) + '" data-model="' + esc(id) + '">' +
+            '<input type="checkbox"' + (inReg ? ' checked' : '') + '>' +
+            '<span class="cp-model-id mono">' + esc(id) + '</span>' +
+            poolChips + chips +
+          '</label>';
+      });
       html +=
-        '<div class="cp-model-row">' +
-          '<span class="cpm-src">' + esc(src) + '</span>' +
-          '<span class="cp-model-id">' + esc(m.model_id || m.id) + '</span>' +
-          chips +
-          '<span class="cp-model-prov">' + esc(m.provider) + '</span>' +
+        '<div class="if-card cp-cloud-grp">' +
+          '<div class="if-card-hdr">' +
+            '<span class="if-card-title">' + esc(p.name) + '</span>' +
+            '<span class="badge ' + (connected ? 'ok' : 'warn') + '">' + (connected ? '已连接' : '未连接') + '</span>' +
+            '<span style="margin-left:auto">' +
+              '<button type="button" class="btn btn-sec btn-sm" data-action="goto-cloud-connect">连接与密钥</button>' +
+            '</span>' +
+          '</div>' +
+          '<div class="if-card-body"><div class="cpm-list">' + rows + '</div></div>' +
         '</div>';
     });
+    if (!html) {
+      list.innerHTML = '<div class="if-empty">云端 Provider 尚未勾选任何模型 — 到「连接与密钥」的 Provider 行点「模型」勾选候选</div>';
+      return;
+    }
     list.innerHTML = html;
   }
 
@@ -1434,6 +1502,10 @@
     var on = (store && typeof store.isGroupActive === 'function')
       ? store.isGroupActive('tab-cloud') : (tab === 'tab-cloud');
     if (on) renderCloud();
+    // E2-B2：模型页含云端模型组 — 激活时也要取数（无需 presets，仅 provider 数据）
+    var onModels = (store && typeof store.isGroupActive === 'function')
+      ? store.isGroupActive('tab-inference') : (tab === 'tab-models');
+    if (onModels) cloudLoadProviders();
   });
 
   /* ── 事件委托（无 inline onclick） ──
@@ -1514,8 +1586,11 @@
         break;
       case 'cpm-toggle': {
         if (!provider) return;
+        // label 双触发守卫（E 终审 Important，与 inference.js 接线同款）：
+        // 只认 checkbox 自身的 click——行文本/chip 首击先于翻转冒泡（读旧值，
+        // 忽略），浏览器合成的 input click 恰命中一次。
         var ck = el.querySelector ? el.querySelector('input') : null;
-        if (!ck) return;
+        if (!ck || ev.target !== ck) return;
         window.doCpmToggle(provider, el.getAttribute('data-model'), !!ck.checked);
         break;
       }
@@ -1624,8 +1699,7 @@
       var el = ev.target.closest ? ev.target.closest('[data-action]') : null;
       if (!el || !root.contains(el)) return;
       handleAction(el, ev);
-    });
-    root.addEventListener('keydown', function (ev) {
+    });    root.addEventListener('keydown', function (ev) {
       var t = ev.target;
       var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
       // 输入框内：空格正常输入；仅 Enter 提交
@@ -1658,4 +1732,13 @@
       }
     });
   }
+
+  // E2-C②（终审 deferred 收口）：浏览器后退/前进（hashchange）关闭全部云模态。
+  // 模态挂在 body、与路由无关联 — hash 变化即视为用户离开当前交互；
+  // 三个 close 均幂等（无打开态 no-op），全部调用无副作用。
+  window.addEventListener('hashchange', function () {
+    closeAliasModal();
+    closeAttrsModal();
+    closeEditModal();
+  });
 })();

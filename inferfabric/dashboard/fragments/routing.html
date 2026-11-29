@@ -1,6 +1,14 @@
 <div class="tab-content" id="tab-routing">
   <!-- 路由页壳（UX v3 A2）：模型池自模型页升为独立导航项（2026-11-27 三轮裁决）；
-       内容 = 原模型池面板整体平移（model-pools.js 渲染，无 inline onclick）。 -->
+       内容 = 原模型池面板整体平移（model-pools.js 渲染，无 inline onclick）。
+       E1（design 路由节「视图切换」）：卡片/链路树两视图切换控件样式——
+       视图态在 model-pools.js 模块内（轮询重建保持所选视图）。 -->
+  <style>
+    .mp-view-seg { display: inline-flex; gap: 2px; background: rgba(128,128,128,.08); border-radius: 8px; padding: 2px; margin-bottom: 10px; }
+    .mp-view-btn { border: 0; background: transparent; color: var(--ink-2, #9aa5b5); font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+    .mp-view-btn.on { background: var(--accent, #b45a3c); color: #fff; }
+    .mp-view-hidden { display: none !important; }
+  </style>
   <div class="if-card" id="mpCard">
     <div class="if-card-hdr">
       <span class="if-card-title">模型池</span>

@@ -25,6 +25,69 @@
     </div>
   </div>
 
+  <!-- 网关控制卡（E2 自模型页迁入：网关级配置归设置页，模型页旧位撤除）。
+       渲染 = settings.js renderGateway，数据源 snapshot local_models
+       （cache_stats / auto_switch / rate_limit），开关走 POST /admin/*/toggle。 -->
+  <div class="if-card" id="gwCard">
+    <div class="if-card-hdr">
+      <span class="if-card-title">网关控制</span>
+      <span class="if-card-sub">响应缓存 · 自动切换 · 速率限制</span>
+    </div>
+    <div class="if-card-body">
+      <div class="gw-row">
+        <div class="gw-label">
+          <span class="gw-label-title">LRU 响应缓存</span>
+          <span class="gw-label-sub mono" id="cacheHits">LRU 缓存 · 上限 500 条</span>
+        </div>
+        <button type="button" class="btn btn-sec btn-sm" id="cacheToggle" data-action="cache-toggle">—</button>
+      </div>
+      <div class="gw-row">
+        <div class="gw-label">
+          <span class="gw-label-title">自动切换</span>
+          <span class="gw-label-sub mono" id="autoSwitchMeta">自动切换 · —</span>
+        </div>
+        <button type="button" class="btn btn-sec btn-sm" id="autoSwitchToggle" data-action="auto-switch-toggle">—</button>
+      </div>
+      <div class="gw-row">
+        <div class="gw-label">
+          <span class="gw-label-title">速率限制</span>
+          <span class="gw-label-sub mono" id="rlMeta">速率限制 · —</span>
+        </div>
+        <!-- R11b: 只读状态徽章（非开关）：snapshot local_models.rate_limit 驱动 -->
+        <span class="badge" id="rlBadge"
+              title="配置：~/.inferfabric/iff.yaml 的 rate_limit 段（改动需重启 proxy，无热加载）"><span id="rlBadgeText">—</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 关于卡（E2 新增）：版本 / 快照 rev / OpenAPI 规范链接 -->
+  <div class="if-card" id="gwAbout">
+    <div class="if-card-hdr">
+      <span class="if-card-title">关于</span>
+      <span class="if-card-sub">InferFabric 网关</span>
+    </div>
+    <div class="if-card-body">
+      <div class="gw-row">
+        <div class="gw-label">
+          <span class="gw-label-title">版本</span>
+          <span class="gw-label-sub mono" id="aboutVersion">—</span>
+        </div>
+      </div>
+      <div class="gw-row">
+        <div class="gw-label">
+          <span class="gw-label-title">快照 rev</span>
+          <span class="gw-label-sub mono" id="aboutRev">—</span>
+        </div>
+      </div>
+      <div class="gw-row">
+        <div class="gw-label">
+          <span class="gw-label-title">API 规范</span>
+          <a class="gw-label-sub" id="aboutOpenapi" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI 3.1（/api/openapi.json）</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 一次性明文回显区（开启鉴权首建 key）：textContent 渲染；切页/关闭/Esc 即清空 -->
   <div id="stReveal" class="if-grid" style="display:none;margin-top:12px">
     <p class="if-field-hint">⚠ 明文仅本次显示 — 请立即复制保存，关闭后无法找回：</p>

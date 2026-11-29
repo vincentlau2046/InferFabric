@@ -741,3 +741,16 @@ def test_params_key_distinguishes_delimiter_values(run_store_router):
         "calls": [{"navigate": {"view": "status"}}],
     })
     assert out2["hash"] == "#/status"          # 跨视图不带参数
+
+
+def test_restore_tab_fallback_validates_tab_exists():
+    """E2-C③（LOW-1）：router 缺失降级路径不得直喂旧键造成白屏。
+
+    restoreTab 兜底把 localStorage 旧键（如 tab-deploy）喂给 switchTab —
+    键对应元素在六区壳不存在 → applyTab 找不到目标 → 整页无 active 壳。
+    兜底前必须校验元素存在，否则放弃恢复（保持默认壳）。"""
+    src = STORE_JS.read_text(encoding="utf-8")
+    assert "getElementById(saved)" in src, (
+        "restoreTab fallback must validate the saved tab exists in the DOM "
+        "before switching (stale/legacy key must not blank the shell)"
+    )

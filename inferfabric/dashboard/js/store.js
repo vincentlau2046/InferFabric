@@ -411,7 +411,9 @@ class StateStore {
     try {
       if (window.ifRouter) return;
       const saved = localStorage.getItem('iff_active_tab');
-      if (saved) this.switchTab(saved);
+      // E2-C③（LOW-1）：旧键（如 tab-deploy）在六区壳无对应元素 — 直喂
+      // switchTab 会 applyTab 落空 → 整页无 active 壳（白屏）。先校验存在。
+      if (saved && document.getElementById(saved)) this.switchTab(saved);
     } catch(e) {}
   }
 

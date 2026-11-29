@@ -2929,3 +2929,46 @@ class TestVisionBadge:
         rt = json.loads(json.dumps(_RUNTIME_BODY))
         rt["pools"]["fast"]["candidates"][1]["vision"] = vision_cloud
         return rt
+
+
+class TestViewToggle:
+    """E1（design.md 路由节「视图切换」）：卡片视图 / 链路树两视图切换。
+    默认卡片视图（树藏）；切换只翻可见性不改数据、不重建面板；
+    轮询重建后保持所选视图（模块态进渲染装配）；aria-pressed 表达当前视图。"""
+
+    def test_view_seg_default_cards_hides_tree(self, run_panel):
+        out = run_panel(_routes())
+        html = out["html"]
+        assert 'id="mp-view-cards"' in html and 'id="mp-view-tree"' in html
+        # 默认：卡片可见（无 hidden 类），树藏
+        assert 'id="mpCardsView"' in html
+        assert 'id="mpTreeView" class="mp-view-hidden"' in html
+        assert 'id="mpCardsView" class' not in html
+        # aria-pressed 表达默认视图
+        cards_seg = html.split('id="mp-view-cards"')[1][:80]
+        tree_seg = html.split('id="mp-view-tree"')[1][:80]
+        assert 'aria-pressed="true"' in cards_seg
+        assert 'aria-pressed="false"' in tree_seg
+
+    def test_view_toggle_to_tree_persists_across_rebuild(self, run_panel):
+        out = run_panel(_routes(), poll_ticks=1,
+                        actions=[{"fn": "mpSetView", "args": ["tree"]}])
+        # 切换后（含一次轮询重建）：树可见、卡藏、按钮态随动
+        assert "mp-view-hidden" not in out["dyn"]["mpTreeView"]["className"]
+        assert "mp-view-hidden" in out["dyn"]["mpCardsView"]["className"]
+        assert "on" in out["dyn"]["mp-view-tree"]["className"].split()
+        assert "on" not in out["dyn"]["mp-view-cards"]["className"].split()
+
+    def test_view_toggle_back_to_cards(self, run_panel):
+        out = run_panel(_routes(), actions=[
+            {"fn": "mpSetView", "args": ["tree"]},
+            {"fn": "mpSetView", "args": ["cards"]}])
+        assert "mp-view-hidden" in out["dyn"]["mpTreeView"]["className"]
+        assert "mp-view-hidden" not in out["dyn"]["mpCardsView"]["className"]
+
+    def test_view_toggle_ignores_invalid_mode(self, run_panel):
+        out = run_panel(_routes(), actions=[
+            {"fn": "mpSetView", "args": ["bogus"]}])
+        # 非法模式不翻视图：渲染产物仍是默认卡片可见（树带 hidden 类）
+        assert 'id="mpTreeView" class="mp-view-hidden"' in out["htmlFinal"]
+        assert 'id="mpCardsView" class' not in out["htmlFinal"]
