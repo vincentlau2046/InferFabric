@@ -1493,7 +1493,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 200px;
+  max-width: 160px;
 }
 .cpm-src {
   font-size: 10px;
@@ -2071,6 +2071,10 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-1);
   margin: var(--sp-1) 0;
+}
+.mp-cands .mp-cand-card {
+  min-width: 0;
+  overflow: hidden;
 }
 .mp-unconfigured-badge {
   flex: none; font-size: 11px; padding: 1px 8px;
