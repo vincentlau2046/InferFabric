@@ -383,7 +383,9 @@
       var l = logs[i] || {};
       var rid = l.req_id || ('row-' + i);
       var cls = _expanded[rid] ? ' req-row expanded' : ' req-row';
-      body += '<tr data-req-id="' + escHtml(rid) + '" class="' + cls.trim() + '">' +
+      // F2 键盘可达：行可聚焦 + aria-expanded 反映展开态（读屏/键盘用户可用）
+      body += '<tr data-req-id="' + escHtml(rid) + '" class="' + cls.trim() +
+        '" tabindex="0" aria-expanded="' + (_expanded[rid] ? 'true' : 'false') + '">' +
         _cols.map(function (c) { return cellHtml(c, l); }).join('') + '</tr>';
       if (_expanded[rid]) body += detailHtml(l);
     }
@@ -556,6 +558,15 @@
       if (!ev.target || typeof ev.target.closest !== 'function') return;
       var tr = ev.target.closest('tr[data-req-id]');
       if (tr) window.ifRequests.expand(tr.getAttribute('data-req-id'));
+    });
+    if (table) table.addEventListener('keydown', function (ev) {
+      // F2 键盘可达：Enter/Space 翻转聚焦行展开（与点击委托同径）；Space 阻止滚动
+      if (!ev || !ev.target || typeof ev.target.closest !== 'function') return;
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      var tr = ev.target.closest('tr[data-req-id]');
+      if (!tr) return;
+      if (ev.key === ' ' && typeof ev.preventDefault === 'function') ev.preventDefault();
+      window.ifRequests.expand(tr.getAttribute('data-req-id'));
     });
   }
 

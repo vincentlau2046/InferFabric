@@ -73,6 +73,9 @@ function makeEl(id, attrs) {
     removeAttribute: (k) => { delete attribs[k]; },
     getAttribute: (k) => (k in attribs ? attribs[k] : null),
     querySelector: () => null, querySelectorAll: () => [],
+    // F2：委托命中桩——行 stub 需 closest('tr[data-req-id]') 命中自身
+    closest: (sel) => (attribs['data-req-id'] != null &&
+                       String(sel).indexOf('data-req-id') >= 0) ? el : null,
     focus: () => {}, appendChild: () => {},
     _fire(type, ev) { (listeners[type] || []).forEach((fn) => fn(ev || { target: el })); },
     _listeners: listeners,
@@ -123,6 +126,7 @@ const window = {
 const requests = [];
 let snapshotFetches = 0;
 let anomaliesFetches = 0;
+let keyPd = 0;                 // F2：keydown preventDefault 计数
 const pending = [];            // {resolve, spec}
 const queue = (input.responses || []).slice();
 function respond(spec) {
@@ -172,6 +176,15 @@ for (const step of (input.steps || [])) {
   if (step.fire) el(step.fire[0])._fire(step.fire[1]);
   if (step.click) el(step.click)._fire('click');
   if (step.expand) window.ifRequests.expand(step.expand);
+  if (step.key) {
+    // F2：行 keydown（委托到 reqTable；行 stub 带 data-req-id，closest 命中自身）
+    const row = makeEl('kd-row');
+    row._attrs['data-req-id'] = step.key.reqId;
+    el('reqTable')._fire('keydown', {
+      key: step.key.key, target: row,
+      preventDefault: () => { keyPd += 1; },
+    });
+  }
   if (step.flush !== undefined) {
     const idx = step.flush;
     assert.ok(pending[idx], 'no pending fetch #' + idx);
@@ -207,6 +220,7 @@ const out = {
   cols: (() => { try { return JSON.parse(storage.getItem('iff_req_cols')); } catch (e) { return null; } })(),
   hash: hashValue,
   liveMs: intervals.filter((t) => !t.dead).map((t) => t.ms),
+  keydownPd: keyPd,
   consoleErrors: [],
 };
 console.log(JSON.stringify(out));
@@ -685,3 +699,45 @@ def test_leave_settle_away_return_reissues_and_renders(tmp_path):
     assert out["pendingCount"] == 0
     assert len(out["requests"]) == 3               # 首载 + 回页重发 + 1 tick
     assert "tick-1" in out["tableHTML"]
+
+
+# ── F2 行展开键盘可达（B 期 deferred → F 期 a11y）───────────────────
+# 契约：req-row 可聚焦（tabindex=0）+ aria-expanded 反映展开态；
+# Enter/Space 经 reqTable 委托翻转聚焦行展开，Space 阻止默认滚动，
+# 其余按键不翻转、不 preventDefault。
+
+def test_rows_render_focusable_with_aria_expanded(tmp_path):
+    out = _run_harness(tmp_path, {"hash": "#/requests", "responses": [_RESP_OK]})
+    assert ('<tr data-req-id="iff-1" class="req-row" tabindex="0"'
+            ' aria-expanded="false">') in out["tableHTML"]
+    assert 'tabindex="0"' in out["tableHTML"]
+
+
+def test_row_keydown_enter_toggles_expansion(tmp_path):
+    out = _run_harness(tmp_path, {
+        "hash": "#/requests",
+        "responses": [_RESP_OK],
+        "steps": [{"key": {"key": "Enter", "reqId": "iff-1"}}],
+    })
+    assert ('<tr data-req-id="iff-1" class="req-row expanded" tabindex="0"'
+            ' aria-expanded="true">') in out["tableHTML"]
+
+
+def test_row_keydown_space_toggles_and_prevents_scroll(tmp_path):
+    out = _run_harness(tmp_path, {
+        "hash": "#/requests",
+        "responses": [_RESP_OK],
+        "steps": [{"key": {"key": " ", "reqId": "iff-2"}}],
+    })
+    assert 'data-req-id="iff-2" class="req-row expanded"' in out["tableHTML"]
+    assert out["keydownPd"] == 1
+
+
+def test_row_keydown_other_keys_ignored(tmp_path):
+    out = _run_harness(tmp_path, {
+        "hash": "#/requests",
+        "responses": [_RESP_OK],
+        "steps": [{"key": {"key": "a", "reqId": "iff-1"}}],
+    })
+    assert 'class="req-row expanded"' not in out["tableHTML"]
+    assert out["keydownPd"] == 0
