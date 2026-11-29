@@ -161,7 +161,9 @@ EDGE_PROXY_HOST=127.0.0.1         # Bind address
 EDGE_PROXY_PORT=8999              # Listen port (default 8999)
 EDGE_AUTO_SWITCH=0                # Auto-switch on request (1 to enable)
 EDGE_HEALTH_CHECK=60              # Health check interval (s)
-IFF_DATA_DIR=~/.inferfabric       # Data dir (state.db, logs, secrets, cloud_provider.yaml)
+IFF_STATE_DIR=~/.inferfabric      # Data dir (state.db, logs, secrets, cloud_provider.yaml);
+                                  # resolution: IFF_STATE_DIR > MACFABRIC_STATE_DIR (legacy) > ~/.inferfabric
+                                  # (the Python constant is named IFF_DATA_DIR, but the env var is IFF_STATE_DIR)
 IFF_OPERATIONAL_CONFIRM=1         # Unlocks operational tests
 ```
 

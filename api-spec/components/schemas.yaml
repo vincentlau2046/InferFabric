@@ -712,8 +712,47 @@ RequestLogResponse:
             type: string
           error:
             type: string
+            nullable: true
+            description: >
+              Legacy mode: error message string (possibly empty). Window
+              mode: always null — upstream error bodies are never exposed.
+          req_id:
+            type: string
+            description: Window mode only — server-assigned row id
+          pool:
+            type: object
+            nullable: true
+            description: >
+              Window mode only — safe pool summary projection; null when
+              the row was not served through a model pool.
+            properties:
+              name:
+                type: string
+              route_kind:
+                type: string
+                nullable: true
+                enum: [local, cloud]
+              target_port:
+                type: integer
+                nullable: true
+                description: Not recorded historically; currently always null
+              retry_count:
+                type: integer
+                nullable: true
+              fallback_count:
+                type: integer
+                nullable: true
     count:
       type: integer
+    total:
+      type: integer
+      description: Window mode only — rows matching filters in the window
+    failed_total:
+      type: integer
+      description: Window mode only — failed (status ≥ 400) rows in the window
+    until:
+      type: number
+      description: Window mode only — the closing timestamp used for this page
 
 HistoryResponse:
   type: array

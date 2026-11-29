@@ -810,30 +810,103 @@ paths:
   /api/request_log:
     get:
       tags: [Monitoring]
-      summary: Recent request log
-      description: Returns recent inference request logs with token usage, latency, and routing info.
+      summary: Recent request log (two modes)
+      description: |
+        Read-only query over the request log. Two modes, selected by the
+        presence of an explicit `window` parameter:
+
+        **Legacy mode** (no `window` parameter): returns the most recent
+        entries (`limit` 1–500, default 50) optionally newer than `since`.
+
+        **Window mode** (B1, explicit `window=1h|24h|7d`): filtered and
+        paginated query over a fixed time window. Filters: `status`
+        (all/2xx/4xx/5xx), `model`, `agent`, `q` (substring, ≤64 chars).
+        Pagination: `limit` (1–500, default 50) + `offset` (0–2^63−1).
+        The window is `[until − window, until]`; `until` defaults to the
+        server's current time and must be a finite value not in the future.
+        Counts (`total`, `failed_total`) are computed over the same
+        snapshot as `logs`. Blank/unknown parameter values are rejected
+        with 400 (error values are not echoed back).
+
+        Window-mode rows carry a server-assigned `req_id` and a safe pool
+        summary projection (`pool`: five keys `{name, route_kind,
+        target_port, retry_count, fallback_count}`, or null); `error` is
+        always null in window mode (upstream error bodies are never
+        exposed). Full row metadata and credentials are never returned in
+        either mode.
       operationId: getRequestLog
       parameters:
+        - name: window
+          in: query
+          required: false
+          description: >
+            Selects window mode. One of 1h | 24h | 7d. An explicit blank
+            value (window=) is an invalid mode selector → 400.
+          schema:
+            type: string
+            enum: [1h, 24h, 7d]
         - name: limit
           in: query
-          description: Max log entries (1–500)
+          description: Max log entries (1–500; default 50 in both modes)
           schema:
             type: integer
             default: 50
+            minimum: 1
             maximum: 500
         - name: since
           in: query
-          description: Unix timestamp — return entries after this time
+          description: Legacy mode only — Unix timestamp, return entries after this time
           schema:
             type: number
             default: 0
+        - name: until
+          in: query
+          description: >
+            Window mode only — Unix timestamp closing the window; defaults
+            to server time; finite and not in the future, else 400.
+          schema:
+            type: number
+        - name: status
+          in: query
+          description: Window mode only — HTTP status class filter
+          schema:
+            type: string
+            enum: [all, 2xx, 4xx, 5xx]
+            default: all
+        - name: model
+          in: query
+          description: Window mode only — exact model name filter
+          schema:
+            type: string
+        - name: agent
+          in: query
+          description: Window mode only — exact client agent id filter
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: Window mode only — substring filter (≤64 chars, else 400)
+          schema:
+            type: string
+            maxLength: 64
+        - name: offset
+          in: query
+          description: Window mode only — pagination offset (0–2^63−1)
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
       responses:
         "200":
-          description: Request logs
+          description: >
+            Request logs. Window mode additionally returns total,
+            failed_total, until, and per-row req_id / pool.
           content:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/RequestLogResponse
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "500":
           $ref: '#/components/responses/ServerError'
 
