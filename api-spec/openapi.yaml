@@ -816,24 +816,33 @@ paths:
         presence of an explicit `window` parameter:
 
         **Legacy mode** (no `window` parameter): returns the most recent
-        entries (`limit` 1–500, default 50) optionally newer than `since`.
+        entries. `limit` is clamped to 500 from above; a negative value is
+        passed through to the store (SQL semantics: -1 = unbounded) and a
+        non-numeric `limit`/`since` yields 500. Rows are those with
+        `timestamp >= since` (inclusive lower bound).
 
         **Window mode** (B1, explicit `window=1h|24h|7d`): filtered and
         paginated query over a fixed time window. Filters: `status`
-        (all/2xx/4xx/5xx), `model`, `agent`, `q` (substring, ≤64 chars).
-        Pagination: `limit` (1–500, default 50) + `offset` (0–2^63−1).
-        The window is `[until − window, until]`; `until` defaults to the
-        server's current time and must be a finite value not in the future.
+        (all/2xx/4xx/5xx), `model`, `agent`, `q` (substring, ≤64 chars) —
+        blank filter values are treated as unprovided, and an unknown
+        `model`/`agent` simply matches no rows (200 with an empty page,
+        not 400). Pagination: `limit` (1–500, default 50) + `offset`
+        (0–2^63−1); blank or out-of-range `window`/`limit`/`offset` values
+        and non-numeric `until` are rejected with 400 (error values are
+        not echoed back). The window is `[until − window, until)` —
+        `until` itself is excluded; `until` defaults to the server's
+        current time and must be a finite value not in the future.
         Counts (`total`, `failed_total`) are computed over the same
-        snapshot as `logs`. Blank/unknown parameter values are rejected
-        with 400 (error values are not echoed back).
+        snapshot as `logs`.
 
         Window-mode rows carry a server-assigned `req_id` and a safe pool
         summary projection (`pool`: five keys `{name, route_kind,
         target_port, retry_count, fallback_count}`, or null); `error` is
-        always null in window mode (upstream error bodies are never
-        exposed). Full row metadata and credentials are never returned in
-        either mode.
+        always null in window mode. In legacy mode the stored upstream
+        error text is returned as-is (possibly empty; may contain
+        provider diagnostic detail — it is not the gateway's own copy).
+        Key names are returned, but API key material and other
+        credentials are never returned in either mode.
       operationId: getRequestLog
       parameters:
         - name: window
@@ -847,7 +856,10 @@ paths:
             enum: [1h, 24h, 7d]
         - name: limit
           in: query
-          description: Max log entries (1–500; default 50 in both modes)
+          description: >
+            Max log entries (default 50). Window mode: enforced 1–500,
+            else 400. Legacy mode: clamped to 500 from above; a negative
+            value passes through to the store (SQL: -1 = unbounded).
           schema:
             type: integer
             default: 50
@@ -855,7 +867,9 @@ paths:
             maximum: 500
         - name: since
           in: query
-          description: Legacy mode only — Unix timestamp, return entries after this time
+          description: >
+            Legacy mode only — Unix timestamp; rows with
+            `timestamp >= since` (inclusive) are returned.
           schema:
             type: number
             default: 0
@@ -896,6 +910,7 @@ paths:
             type: integer
             default: 0
             minimum: 0
+            maximum: 9223372036854775807
       responses:
         "200":
           description: >
