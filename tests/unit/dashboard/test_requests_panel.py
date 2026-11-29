@@ -72,11 +72,21 @@ function makeEl(id, attrs) {
     setAttribute: (k, v) => { attribs[k] = v; },
     removeAttribute: (k) => { delete attribs[k]; },
     getAttribute: (k) => (k in attribs ? attribs[k] : null),
-    querySelector: () => null, querySelectorAll: () => [],
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      // I1 保焦查找：requests.js 渲染后在 reqTable 内查 tr[data-req-id]——
+      // 桩按 innerHTML 中的 req_id 合成行 stub（focus 落 focusLog）
+      if (String(sel).indexOf('data-req-id') >= 0 && el.innerHTML) {
+        const ids = [...el.innerHTML.matchAll(/data-req-id="([^"]+)"/g)].map((m) => m[1]);
+        return ids.map((rid) => { const r = makeEl('row-' + rid); r._attrs['data-req-id'] = rid; return r; });
+      }
+      return [];
+    },
     // F2：委托命中桩——行 stub 需 closest('tr[data-req-id]') 命中自身
     closest: (sel) => (attribs['data-req-id'] != null &&
                        String(sel).indexOf('data-req-id') >= 0) ? el : null,
-    focus: () => {}, appendChild: () => {},
+    contains: () => true,   // 行 stub 按表内构造（I1 守卫 el.contains(activeElement) 为真）
+    focus: () => { focusLog.push(id); }, appendChild: () => {},
     _fire(type, ev) { (listeners[type] || []).forEach((fn) => fn(ev || { target: el })); },
     _listeners: listeners,
     style: {}, options: [],
@@ -84,6 +94,7 @@ function makeEl(id, attrs) {
   return el;
 }
 const elCache = {};
+const focusLog = [];           // F 期终审 I1：focus() 调用记录（元素 id 序列）
 const el = (id) => { if (!elCache[id]) elCache[id] = makeEl(id); return elCache[id]; };
 
 const panels = {};
@@ -103,6 +114,7 @@ const els = {
 };
 const document = {
   readyState: 'loading',   // 推迟 store 自身 boot 与轮询（避免定时器干扰）
+  activeElement: null,     // F 期终审 I1：聚焦行跨渲染保焦的被测源
   documentElement: { getAttribute: () => null, setAttribute: () => {}, removeAttribute: () => {} },
   getElementById: (id) => panels[id] || els[id] || el(id),
   querySelectorAll: (sel) => {
@@ -176,6 +188,12 @@ for (const step of (input.steps || [])) {
   if (step.fire) el(step.fire[0])._fire(step.fire[1]);
   if (step.click) el(step.click)._fire('click');
   if (step.expand) window.ifRequests.expand(step.expand);
+  if (step.focusRow) {
+    // I1：把行 stub 设为 document.activeElement（键盘用户 Tab 聚焦行的语义）
+    const row = makeEl('focused-' + step.focusRow);
+    row._attrs['data-req-id'] = step.focusRow;
+    document.activeElement = row;
+  }
   if (step.key) {
     // F2：行 keydown（委托到 reqTable；行 stub 带 data-req-id，closest 命中自身）
     const row = makeEl('kd-row');
@@ -221,6 +239,7 @@ const out = {
   hash: hashValue,
   liveMs: intervals.filter((t) => !t.dead).map((t) => t.ms),
   keydownPd: keyPd,
+  focusLog: focusLog.slice(),
   consoleErrors: [],
 };
 console.log(JSON.stringify(out));
@@ -741,3 +760,30 @@ def test_row_keydown_other_keys_ignored(tmp_path):
     })
     assert 'class="req-row expanded"' not in out["tableHTML"]
     assert out["keydownPd"] == 0
+
+
+# ── F 期终审 I1：整表重渲保焦（Enter 展开后焦点不得落 body）────────────
+
+def test_row_expand_keeps_focus_across_rerender(tmp_path):
+    """键盘用户 Tab 聚焦行 → Enter 展开：renderTable 重建 innerHTML 摧毁原行，
+    焦点会落 body，后续 Space 滚动页面而非操作行。契约：渲染前捕获聚焦行
+    req_id，渲染后同 req_id 行仍存在则原样聚焦（Live 刷新重渲同理）。"""
+    out = _run_harness(tmp_path, {
+        "hash": "#/requests",
+        "responses": [_RESP_OK],
+        "steps": [
+            {"focusRow": "iff-1"},
+            {"key": {"key": "Enter", "reqId": "iff-1"}},
+        ],
+    })
+    assert out["focusLog"].count("row-iff-1") >= 1, out["focusLog"]
+
+
+def test_row_expand_refocus_not_fired_without_focused_row(tmp_path):
+    """无聚焦行时渲染不触发任何 focus()（不偷焦点）。"""
+    out = _run_harness(tmp_path, {
+        "hash": "#/requests",
+        "responses": [_RESP_OK],
+        "steps": [{"key": {"key": "Enter", "reqId": "iff-1"}}],
+    })
+    assert not any(rid.startswith("row-") for rid in out["focusLog"]), out["focusLog"]
