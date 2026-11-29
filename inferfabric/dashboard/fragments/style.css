@@ -1458,8 +1458,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .cpm-hint { color: var(--ink-3); font-weight: 400; font-size: 11px; }
 .cpm-list {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
   max-height: 220px;
   overflow-y: auto;
 }
@@ -1471,6 +1472,10 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   border-radius: var(--radius-sm);
   font-size: var(--fs-table);
   cursor: pointer;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: fit-content;
+  white-space: nowrap;
 }
 .cpm-item:hover { background: var(--surface-2); }
 .cpm-item:has(input:checked) { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
@@ -1489,6 +1494,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 200px;
 }
 .cpm-src {
   font-size: 10px;
@@ -2042,6 +2048,24 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .mp-cards { grid-template-columns: 1fr; }
 }
 .mp-role-desc { font-size: var(--fs-table); color: var(--ink-2); }
+/* 池卡头部：池名独占首行，操作组换行（2026-11-29 用户裁决：池名换行挤压） */
+.mp-pool .if-card-hdr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  align-items: center;
+}
+.mp-pool .if-card-hdr .if-card-title {
+  flex: 1 1 100%;
+  order: -1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  min-width: 0;
+}
 .mp-unconfigured-badge {
   flex: none; font-size: 11px; padding: 1px 8px;
   border-radius: var(--radius-pill);

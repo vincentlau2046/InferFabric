@@ -486,3 +486,37 @@ def test_monitor_cache_keyed_by_prices(tmp_path):
     assert same is r1                     # 同价仍命中缓存
     assert abs(r1["totals"]["cost_estimate"] - 0.00018) < 1e-9
     assert abs(r2["totals"]["cost_estimate"] - 0.00036) < 1e-9   # 新价重建
+
+
+class TestModelIdentityPoolSemantics:
+    """2026-11-29 用户裁决：池逻辑名（fabric-*）不进模型分解 ——
+    真实目标优先（pool route 解析）；无真实目标的池行归池语义（location=pool）。
+    现场证据（7.12.25 生产库）：fabric-lite/max/flash 全是 503/401 失败行、
+    route='local' 裸写、0 tokens（本机池未配置）。"""
+
+    def test_pool_bare_local_rows_classified_pool(self):
+        from inferfabric.monitor_report import model_identity
+        loc, provider, model = model_identity({"model": "fabric-lite", "route": "local", "status": 503})
+        assert loc == "pool"
+        assert model == "fabric-lite"
+
+    def test_pool_cloud_route_resolves_real_model(self):
+        from inferfabric.monitor_report import model_identity
+        loc, provider, model = model_identity({
+            "model": "fabric-lite", "route": "pool:fabric-lite/cloud:opencodex/kimi/k3[1m]", "status": 200})
+        assert loc == "cloud"
+        assert provider == "opencodex"
+        assert model == "kimi/k3[1m]"
+
+    def test_pool_local_route_resolves_real_model(self):
+        from inferfabric.monitor_report import model_identity
+        loc, provider, model = model_identity({
+            "model": "fabric-max", "route": "pool:fabric-max/local:qwen3-32b", "status": 200})
+        assert loc == "local"
+        assert model == "qwen3-32b"
+
+    def test_direct_local_row_not_reclassified(self):
+        from inferfabric.monitor_report import model_identity
+        loc, provider, model = model_identity({"model": "qwen3-32b", "route": "local", "status": 200})
+        assert loc == "local"
+        assert model == "qwen3-32b"

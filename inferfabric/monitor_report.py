@@ -85,6 +85,12 @@ def model_identity(row: dict) -> tuple[str, str, str]:
       默认值）或含 `local:<…>` → local，provider 为空串。
     - 其余（route 缺失/无法识别）→ unknown，不冒认；model 缺失同样
       记 unknown。显示名称不参与聚合主键。
+
+    2026-11-29 用户裁决：池逻辑名（fabric-lite/max/flash 等）不进模型分解——
+    解析 route 中真实目标（`pool:<池>/cloud:<provider>/<model_id>` →
+    真实模型），池名是路由逻辑不是模型用量主体。
+    现场（7.12.25 生产库）：fabric-* 全是 503/401 失败行、route='local'
+    裸写、0 tokens（本机池未配置）——池语义归池，绝不冒认真实模型。
     """
     model = row.get("model") or _UNKNOWN
     route = row.get("route") or ""
@@ -94,14 +100,27 @@ def model_identity(row: dict) -> tuple[str, str, str]:
     idx = route.find("cloud:")
     if idx != -1:
         rest = route[idx + len("cloud:"):]
-        provider = rest.split("/", 1)[0] if rest else ""
+        # pool:<池>/cloud:<provider>/<model_id> → 真实模型（含命名空间斜杠）
+        if "/" in rest:
+            provider, actual_model = rest.split("/", 1)
+            if provider and actual_model:
+                model = actual_model
+        else:
+            provider = rest if rest else ""
         if not provider:
             provider = cloud_provider
         location = "cloud"
-    elif route == "local" or "local:" in route:
-        # 裸 `local` 是本地直连主路径写法（生产库 30d 13,329 行），只认
-        # `local:` 前缀会把本地行整体归入 unknown（D 期终审 B1）
+    elif "local:" in route:
+        # pool:<池>/local:<model> → 真实本地模型
+        model = route.split("local:", 1)[1]
         location, provider = "local", ""
+    elif route == "local":
+        # 裸 local：池逻辑名（fabric-*）= 池语义归 unknown（不进模型分解）
+        if isinstance(model, str) and model.startswith("fabric-"):
+            location, provider = _UNKNOWN, ""
+        else:
+            # 裸 `local` 是本地直连主路径写法（生产库 30d 13,329 行）
+            location, provider = "local", ""
     else:
         provider = _UNKNOWN
 
