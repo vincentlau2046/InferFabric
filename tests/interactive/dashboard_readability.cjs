@@ -33,7 +33,8 @@ function measure(el, view) {
   distinct:!sameRow||bounds.right<=next.left+1};
 }
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.IFF_CHROMIUM_BIN||undefined,headless:true,args:['--disable-background-networking']});
+ const extra=(process.env.IFF_CHROMIUM_ARGS||'').trim().split(/\s+/).filter(Boolean);
+ const browser=await chromium.launch({executablePath:process.env.IFF_CHROMIUM_BIN||undefined,headless:true,args:['--disable-background-networking',...extra]});
  try {
  for(const width of [1440,1024,768,390]) for(const theme of ['light','dark']) {
   const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
