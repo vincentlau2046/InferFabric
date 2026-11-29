@@ -450,48 +450,25 @@ def test_monitor_structure():
 def test_monitor_js_present():
     """monitor.js 模块存在并被 get_html() 内联装配（tabRenderers 注册）。
 
-    断言：文件存在；get_html() 含 tabRenderers['tab-monitor'] 注册；
-    三图通过 IFCharts.create 创建（null-check）；store sync_meta 订阅。"""
+    F3（M6）更新：功耗/Token/延迟/Agent 卡渲染与总装入口注册随宿主 DOM
+    退役删除；本断言改钉存留的三条活线注册（hist/kpis）。
+    断言：文件存在；get_html() 含 tabRenderers['tab-monitor.hist'/'…kpis']
+    注册；store sync_meta 订阅。"""
     js_path = ROOT / "inferfabric" / "dashboard" / "js" / "monitor.js"
     assert js_path.exists(), "monitor.js missing"
     html = _html()
-    assert "window.tabRenderers['tab-monitor'] = renderMonitor" in html, (
-        "monitor.js tab renderer registration not inlined into HTML"
+    assert "window.tabRenderers['tab-monitor.hist'] = renderHistTable" in html, (
+        "monitor.js hist renderer registration not inlined into HTML"
+    )
+    assert "window.tabRenderers['tab-monitor.kpis'] = renderKpis" in html, (
+        "monitor.js kpis renderer registration not inlined into HTML"
     )
     js = js_path.read_text(encoding="utf-8")
-    # 五图均通过 IFCharts.create 创建（null-check each）；Token 拆本地/云端两张
-    assert "IFCharts.create('monPowerChart')" in js
-    assert "IFCharts.create('monTokenLocalChart')" in js
-    assert "IFCharts.create('monTokenCloudChart')" in js
-    assert "IFCharts.create('monTtftChart')" in js
-    assert "IFCharts.create('monTpotChart')" in js
-    # 订阅 store sync_meta（snapshot 到达时刷新）
+    # F3：死线图表不再创建（宿主 DOM 已于 D2 撤除）
+    for gone in ("IFCharts.create(", "data-win", "data-gran"):
+        assert gone not in js, "F3 撤除的旧图/控件残留: %s" % gone
+    # 订阅 store sync_meta（snapshot 到达时刷新活线）
     assert "store.on('sync_meta'" in js
-    # 事件委托：窗口/粒度切换
-    assert "data-win" in js and "data-gran" in js
-
-
-def test_monitor_token_curve_all_tiers_endpoint():
-    """Token 卡四档（分钟/小时/天/周）统一走 /api/token-curve 端点；token_stats
-    的按天/按月聚合代码与 __TOKEN_STATS__ 引用已从 monitor.js 移除（overview.js
-    7 天趋势仍用 __TOKEN_STATS__，不受影响）；月档整体弃用。"""
-    js = (ROOT / "inferfabric" / "dashboard" / "js" / "monitor.js").read_text(encoding="utf-8")
-    assert "/api/token-curve?granularity=" in js, "all tiers must fetch token-curve endpoint"
-    # 桶语义常量（与服务端 spec 字典一一对应）：minute=12×5min / hour=24×1h /
-    # day=30×1d / week=13×1周。fetch URL 动态拼接（granularity=' + gran），
-    # 档位覆盖以 _TOKEN_N/_TOKEN_W 双映射为静态契约断言。
-    import re as _re
-    assert _re.search(r"_TOKEN_N\s*=\s*\{\s*minute:\s*12,\s*hour:\s*24,\s*day:\s*30,\s*week:\s*13", js), \
-        "bucket-count map must cover minute/hour/day/week"
-    assert _re.search(r"_TOKEN_W\s*=\s*\{\s*minute:\s*5\s*\*\s*60000,\s*hour:\s*3600000,\s*day:\s*86400000,\s*week:\s*7\s*\*\s*86400000", js), \
-        "bucket-width map must cover minute/hour/day/week"
-    # token_stats 按天/按月聚合已移除（周档只有端点有 90d 数据）
-    for dead in ("buildTokenDay", "buildTokenMonth", "_tokenStatsSource",
-                 "buildTokenHour", "_tokenHourFromBuckets"):
-        assert dead not in js, "monitor.js still contains removed token-stats builder: %s" % dead
-    # 月整体弃用：monitor.js 不得再出现 month 档位分支
-    assert "granularity=month" not in js and "gran === 'month'" not in js, \
-        "month tier must be dropped from monitor.js"
 
 
 def test_monitor_token_dual_cards():
@@ -543,18 +520,20 @@ def test_monitor_latency_cards():
 
 
 def test_monitor_readonly():
-    """监控 TAB 遥测只读（spec §4.3），唯一例外 = v6.5 一键认领/管理删除。
+    """监控残段只读（spec §4.3），唯一例外 = v6.5 一键认领。
 
     设计文档 2026-09-28-agent-aware-clients §5：认领闭环（POST /api/agents）
-    与管理删除（DELETE /api/agents?id=）落进监控 TAB，但走 control-plane
-    admin-token 保护（UI.adminHeaders，同 /switch /stop）——写操作仅此一条，
-    其余所有 fetch 必须为 GET（display filter 不触达服务端状态）。"""
+    走 control-plane admin-token 保护（UI.adminHeaders，同 /switch /stop）——
+    写操作仅此一条，其余所有 fetch 必须为 GET。
+    F3（M6）更新：管理删除（DELETE /api/agents?id=）随 Agent 卡渲染退役
+    （data-del 唯一生产者即死表），monitor.js 不再持有 DELETE 写路径。"""
     js = (ROOT / "inferfabric" / "dashboard" / "js" / "monitor.js").read_text(encoding="utf-8")
-    # v6.5 例外：认领 POST + 管理 DELETE 必须在 adminHeaders 保护的 /api/agents fetch 中
+    # v6.5 例外：认领 POST 必须在 adminHeaders 保护的 /api/agents fetch 中
     assert 'method: \'POST\'' in js and "'/api/agents'" in js, \
         "monitor.js 缺少 admin 保护的一键认领 POST /api/agents"
-    assert 'method: \'DELETE\'' in js and "'/api/agents?id='" in js, \
-        "monitor.js 缺少 admin 保护的管理删除 DELETE /api/agents?id="
+    # F3：DELETE 写路径已随 delAgent 退役，不得回流
+    assert 'method: \'DELETE\'' not in js, \
+        "monitor.js 不应再有 DELETE 写路径（F3 已随 Agent 卡退役）"
     # 除认领行外不得出现任何其它 POST/DELETE（非 admin 写操作 = 违反只读契约）。
     # fetch 的 URL 与 method 常在相邻行（Object.assign 拆行）→ 按 ±3 行邻域判断。
     lines = js.splitlines()
@@ -812,111 +791,19 @@ def test_monitor_chart_series_limit():
 
 
 def test_monitor_power_card_contract():
-    """功耗/电费卡契约（客户端 GPU ring buffer 已删除——采样移到服务端
-    PowerSampler，60s 落 v007 表，独立于前端是否打开页面）。
+    """功耗卡退役钉住（F3/M6：宿主 DOM 于 D2 撤除，消费方整体移交 usage.js）。
 
-    用户约束「不要刷新太快」双层落地：后端 5min TTL 缓存 + 前端 5min TTL
-    + 已渲染档位守卫——3s 轮询的 snapshot 不得触发图表重绘。
-
-    断言（源文本级，逻辑为订阅驱动难以隔离单测）：
-    1. 客户端采样环彻底移除：无 pushGpuSample / renderGpuChart / _gpuBuf。
-    2. 数据源只读 GET /api/power?gran=（右侧驱动为服务端分桶 display filter）。
-    3. 前端 5min TTL（_POWER_TTL = 300000）与后端 _power_series_cache 对齐。
-    4. 双轴为显式受权例外：{dualAxis:true} + 右轴累计（position:'right'），
-       量纲流速↔存量因果对（功耗 W 与累计电量 度 是积分关系）。"""
-    import re
+    历史（v6.2→T4）：客户端 GPU ring buffer 采样已删（采样在服务端
+    PowerSampler 60s 落表）；monitor.js 曾消费 /api/device_power 分桶，
+    F3 后该端点前端消费方只剩 usage.js。本测钉退役不回流：monitor.js
+    不得再持有功耗卡渲染、设备功耗取数或旧采样环引用。"""
     js = (ROOT / "inferfabric" / "dashboard" / "js" / "monitor.js").read_text(encoding="utf-8")
 
-    # 1. 客户端 ring buffer 采样彻底删除（采样职责移交服务端 PowerSampler）
-    for dead in ('pushGpuSample', 'renderGpuChart', '_gpuBuf', '_gpuWin'):
-        assert dead not in js, "monitor.js still contains removed GPU ring buffer ref: %s" % dead
-
-    # 2. 数据源：GET /api/device_power（DeviceTelemetry T4：聚合流端点，
-    #    只读 fetch，无 POST；legacy 流留在 /api/power）
-    assert "/api/device_power?gran=" in js, "monitor.js must fetch /api/device_power?gran= for power series"
-    # 2b. 档位语义：小时/天/周（月整体弃用）；_pgranWinText 周 → 近 90 天
-    assert re.search(r"_pgranWinText\([^)]*\)\s*\{\s*if \(gran === 'day'\) return '近 30 天';", js), (
-        "monitor.js power window text must map day → 近 30 天"
-    )
-    assert "近 90 天" in js, "monitor.js must show 周 as 近 90 天 (_pgranWinText)"
-    if 'method:"POST"' in js or 'method: "POST"' in js:
-        raise AssertionError("monitor.js power fetch must be GET-only (read-only monitor tab)")
-
-    # 3. 前端 5min TTL；缓存不变时不重绘由 test_monitor_activation 行为测试覆盖。
-    assert re.search(r'_POWER_TTL\s*=\s*300000', js), (
-        "monitor.js frontend power cache must be 5min TTL (300000ms) to honor "
-        "「不要刷新太快」"
-    )
-
-    # 4. 双轴显式受权：dualAxis:true（charts.js 唯一放行点）+ 右轴累计电量。
-    #    空态分支（!available || !buckets.length）也必须给出双轴骨架 + 授权——
-    #    缺失时首渲染 yAxisIndex:1 引用不存在轴，echarts cartesian2d 抛异常
-    #    （线上首例回归：tab_active 时报 Cannot read properties of undefined 'get'）。
-    #    故断言 power 卡两个 update 分支均出现 'dualAxis: true'。
-    assert js.count("dualAxis: true") >= 2, (
-        "every _charts.power update branch (real + empty-state) must sanction "
-        "dual-axis via {dualAxis:true}; a yAxisIndex:1 series without both axes "
-        "crashes echarts on first render"
-    )
-    assert "position: 'right'" in js and "'度'" in js, (
-        "cumulative kWh must render on the right axis (position:'right')"
-    )
-    assert js.count('{ dualAxis: true }') >= 2, (
-        "both power update calls must pass { dualAxis: true } opts (regression: "
-        "empty-state branch omitted it, crashing on first render)"
-    )
-
-    # 5. 累计线逐桶打点（方案 B，用户拍板）：全部桶对象式点位带 symbol:'circle'
-    #    ——house 规则 series 级 symbol:'none' 下普通数值点位不可见，必须对象式
-    #    声明才出点；前导空桶 cum=0 也打点，线从窗口起点连续到末端总量。
-    #    标签小数位自适应（_pgranKwhFmt 去尾零）；line z:3 > bar z:2，
-    #    曲线在柱之上不被遮盖。
-    assert "symbol: 'circle'" in js and 'value: b.cum_kwh' in js, (
-        "power cumulative line must map EVERY bucket to {value:b.cum_kwh, symbol:'circle'} "
-        "(all-dots 方案 B); a bare number under series symbol:'none' renders no dot"
-    )
-    assert 'symbolSize: 5' in js, "power line dots must declare symbolSize"
-
-    # 5b. 双轴单网格 + 整数坐标（用户拍板）：左 W max=_niceCeil(窗口实际样本,6)
-    #     （DeviceTelemetry T5：无固定 600W TDP 上限假设，数据驱动 nice 取整），
-    #     右 度 max=_niceCeil(累计量,6) nice 上取整到 6 等分干净步长，
-    #     两轴同 splitNumber:6 + min:0 → 网格位置重合，右轴 splitLine 隐藏只印标签。
-    #     原 splitNumber:1 一刀切设计已废弃（单刻度过秃），此处防的是退化回去。
-    assert 'splitNumber: 6' in js and 'min: 0' in js, (
-        "both power y-axes must share splitNumber:6 + min:0 so the 6-division "
-        "pixel positions coincide — right axis reuses left gridline positions"
-    )
-    assert 'max: maxW' in js and "_niceCeil(Math.max.apply" in js and "'dataMax'" not in js, (
-        "left W axis must be data-driven via maxW = _niceCeil(window samples, 6) "
-        "(DeviceTelemetry T5: no fixed 600W TDP assumption) — raw 'dataMax' would "
-        "give non-integer/non-adapted tick values"
-    )
-    assert 'splitLine: { show: false }' in js, (
-        "right kWh axis must hide its own split lines — ONE scale-line set "
-        "(left W axis only); two independent grids read as messy double axes"
-    )
-    assert re.search(r'_niceCeil\s*\(', js), (
-        "right kWh max must be nice-ceiled via _niceCeil (max = 6×{1,2,5}×10^k)"
-        "so 6 equal divisions land on clean values: integers when total large,"
-        "0.1/0.2/0.5 steps when total < 1 度"
-    )
-    assert 'splitNumber: 1' not in js, (
-        "the obsolete splitNumber:1 single-tick design must stay gone"
-    )
-    assert '_pgranKwhFmt' in js, (
-        "right axis label formatter must adapt decimals (>=1 度 → 1 位；<1 度 → 2 位)"
-        "and strip trailing zeros (0.20 → 0.2) so small totals (0.02 度)"
-        "don't collapse to '0.0 度'"
-    )
-    assert 'z: 3' in js and 'z: 2' in js, (
-        "cumulative line must render ABOVE the bars (line z:3 > bar z:2) so the "
-        "step curve is never occluded by bar tops"
-    )
-    assert "step: 'end'" not in js, (
-        "cumulative line must connect dots STRAIGHT (点与点直连，用户拍板) — "
-        "step:'end' renders 90° staircase at each bucket boundary, reading like "
-        "a bar chart and violating cumulative-curve intuition"
-    )
+    # 退役面（含历史清理项）：渲染/取数/采样环引用全部不得回流
+    for dead in ('pushGpuSample', 'renderGpuChart', '_gpuBuf', '_gpuWin',
+                 '/api/device_power', 'renderPowerCard', '_pgran',
+                 '_POWER_TTL', 'IFCharts'):
+        assert dead not in js, "monitor.js 仍残留功耗卡/采样引用: %s" % dead
 
 
 # ── Task 6: 推理 TAB（模型卡片 + 网关控制卡） ──────────────────────
@@ -1448,9 +1335,12 @@ def test_no_app_js_reference():
 def test_all_tab_renderers_registered():
     """全部 TAB 的 tabRenderers 注册必须出现在 served HTML（Task 10 收口）。
 
-    2026-11-20：deploy 并入能力包页，不再是独立 tab。"""
+    2026-11-20：deploy 并入能力包页，不再是独立 tab。
+    F3（M6）：tab-monitor 总装注册随旧卡退役删除，改钉两条内容节注册
+    （hist/kpis——store.forceRefresh 迭代 activeGroups 的伪组键）。"""
     html = _html()
-    for tab in ("tab-overview", "tab-inference", "tab-monitor",
+    for tab in ("tab-overview", "tab-inference",
+                "tab-monitor.hist", "tab-monitor.kpis",
                 "tab-cloud", "tab-anomaly", "tab-packs"):
         assert "window.tabRenderers['%s']" % tab in html, (
             "missing tabRenderers registration: %s" % tab
