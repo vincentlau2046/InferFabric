@@ -1586,8 +1586,11 @@
         break;
       case 'cpm-toggle': {
         if (!provider) return;
+        // label 双触发守卫（E 终审 Important，与 inference.js 接线同款）：
+        // 只认 checkbox 自身的 click——行文本/chip 首击先于翻转冒泡（读旧值，
+        // 忽略），浏览器合成的 input click 恰命中一次。
         var ck = el.querySelector ? el.querySelector('input') : null;
-        if (!ck) return;
+        if (!ck || ev.target !== ck) return;
         window.doCpmToggle(provider, el.getAttribute('data-model'), !!ck.checked);
         break;
       }

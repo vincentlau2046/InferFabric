@@ -34,16 +34,22 @@ function el() {
     style: {},
     disabled: false,
     className: '',
-    setAttribute: () => {},
-    addEventListener: () => {},
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
+    addEventListener(t, f) { (this._lis = this._lis || {})[t] = f; },
     removeEventListener: () => {},
+    querySelector: () => null,
+    contains() { return true; },
     scrollIntoView: () => {},
     classList: { toggle: () => {}, add: () => {}, remove: () => {} },
   };
 }
 const els = {};
+const cpmCalls = [];
 const window = {
   tabRenderers: {},
+  doCpmToggle: (p, m, c) => { cpmCalls.push({ provider: p, model: m, checked: c }); },
   UI: {
     toast: () => {},
     adminHeaders: () => ({}),
@@ -78,10 +84,35 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
   window.tabRenderers['tab-inference']();
   // 在池索引等异步取数落地后再读终态（微任务排空，同 settings harness 语义）
   for (let i = 0; i < 500; i++) await Promise.resolve();
+  // cpm-toggle 委托守卫场景（E 终审 Important）：只认 checkbox 自身 click
+  let clickOut = null;
+  if (input.click) {
+    const rootEl = els['tab-inference'];
+    const lst = rootEl && rootEl._lis && rootEl._lis.click;
+    assert.ok(lst, 'root click listener must be registered');
+    const ckc = el(); ckc.checked = true;
+    const labelEl = el();
+    labelEl.attrs = { 'data-action': 'cpm-toggle', 'data-provider': 'deepseek',
+                      'data-model': 'deepseek-chat' };
+    labelEl.querySelector = (s) => (s === 'input' ? ckc : null);
+    ckc.closest = () => labelEl;
+    // 行文本点击（target=span，closest 命中 label）：读旧值，守卫必须忽略
+    lst({ target: { closest: () => labelEl } });
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    const spanCalls = cpmCalls.length;
+    cpmCalls.length = 0;
+    // checkbox 自身 click（浏览器合成/直点同型）：恰一次
+    lst({ target: ckc });
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    clickOut = { spanCalls, inputCalls: cpmCalls.length, lastCall: cpmCalls[0] || null };
+  }
   console.log(JSON.stringify({
     excl: els['infExclList'].innerHTML,
     shrd: els['infShrdList'].innerHTML,
     free: els['infFreeList'].innerHTML,
+    cpmSpanCalls: clickOut ? clickOut.spanCalls : null,
+    cpmInputCalls: clickOut ? clickOut.inputCalls : null,
+    cpmCall: clickOut ? clickOut.lastCall : null,
   }));
 })().catch(error => {
   console.error(error);
@@ -98,10 +129,11 @@ def render_inference(tmp_path):
     harness = tmp_path / "inference_discipline_harness.js"
     harness.write_text(_HARNESS, encoding="utf-8")
 
-    def run(snapshot, routes=None):
+    def run(snapshot, routes=None, click=False):
         proc = subprocess.run(
             [node, str(harness), str(INFERENCE_JS)],
-            input=json.dumps({"snapshot": snapshot, "routes": routes or {}}),
+            input=json.dumps({"snapshot": snapshot, "routes": routes or {},
+                              "click": click}),
             capture_output=True, text=True, timeout=15,
         )
         assert proc.returncode == 0, (
@@ -282,3 +314,19 @@ class TestPoolNavWiring:
                "navigate('config','packs')" in js
         # 旧 switchTab('tab-packs') 直跳已废弃（router 为唯一导航入口）
         assert "switchTab('tab-packs')" not in js
+
+
+class TestCpmToggleGuard:
+    """inference.js 云端行开关接线的同款守卫（E 终审 Important）：模型页云端组
+    在 #tab-inference 委托根内，label 双触发面与 cloud.js 一致——只认
+    checkbox 自身的 click，恰一次 doCpmToggle。"""
+
+    def test_label_text_click_ignored(self, render_inference):
+        out = render_inference(_snapshot("idle"), click=True)
+        assert out["cpmSpanCalls"] == 0, "行文本点击不得触发开关（读到旧值）"
+
+    def test_checkbox_click_toggles_once(self, render_inference):
+        out = render_inference(_snapshot("idle"), click=True)
+        assert out["cpmInputCalls"] == 1
+        assert out["cpmCall"] == {"provider": "deepseek", "model": "deepseek-chat",
+                                  "checked": True}

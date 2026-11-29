@@ -27,18 +27,20 @@ const vm = require('node:vm');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const toasts = [];
 const calls = [];
+const cpmCalls = [];
 function el(id) {
   return {
     id, textContent: '', innerHTML: '', className: '', value: '', checked: false,
     style: {}, disabled: false, attrs: {},
     setAttribute(k, v) { this.attrs[k] = String(v); },
     getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
-    addEventListener() {}, removeEventListener() {},
+    addEventListener(t, f) { (this._lis = this._lis || {})[t] = f; }, removeEventListener() {},
     appendChild() {}, focus() {}, select() {},
     scrollIntoView() {},
     closest() { return null; },
+    contains() { return true; },
     querySelector() { return null; },
-    querySelectorAll() { return []; },
+    querySelectorAll() { return [] },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
   };
 }
@@ -54,6 +56,7 @@ const doc = {
 };
 const window = {
   tabRenderers: {},
+  doCpmToggle: (p, m, c) => { cpmCalls.push({ provider: p, model: m, checked: c }); },
   addEventListener() {}, removeEventListener() {},
   UI: {
     toast: (m, k) => toasts.push({m, k}),
@@ -85,10 +88,38 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
   assert.ok(window.renderCloud, 'cloud.js must expose window.renderCloud');
   await window.renderCloud();
   for (let i = 0; i < 500; i++) await Promise.resolve();
+  // cpm-toggle 委托守卫场景（E 终审 Important）：只认 checkbox 自身 click
+  let clickOut = null;
+  if (input.click) {
+    const rootEl = els['tab-cloud'];
+    const lst = rootEl && rootEl._lis && rootEl._lis.click;
+    assert.ok(lst, 'root click listener must be registered');
+    // cloud.js 加载时以真实现覆盖桩 —— 场景内再包一层计数
+    const seen = [];
+    window.doCpmToggle = (p, m, c) => { seen.push({ provider: p, model: m, checked: c }); };
+    const ckc = el('cpmCkc'); ckc.checked = true;
+    const labelEl = el('cpmLabel');
+    labelEl.attrs = { 'data-action': 'cpm-toggle', 'data-provider': 'deepseek',
+                      'data-model': 'deepseek-chat' };
+    labelEl.querySelector = (s) => (s === 'input' ? ckc : null);
+    ckc.closest = () => labelEl;
+    // 行文本点击（target=span，closest 命中 label）：读旧值，守卫必须忽略
+    lst({ target: { closest: () => labelEl } });
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    const spanCalls = seen.length;
+    seen.length = 0;
+    // checkbox 自身 click（浏览器合成/直点同型）：恰一次
+    lst({ target: ckc });
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    clickOut = { spanCalls, inputCalls: seen.length, lastCall: seen[0] || null };
+  }
   console.log(JSON.stringify({
     modelsHtml: els['cloudModelsList'] ? els['cloudModelsList'].innerHTML : null,
     count: els['cloudModelCount'] ? els['cloudModelCount'].textContent : null,
     calls,
+    cpmSpanCalls: clickOut ? clickOut.spanCalls : null,
+    cpmInputCalls: clickOut ? clickOut.inputCalls : null,
+    cpmCall: clickOut ? clickOut.lastCall : null,
   }));
 })().catch(error => {
   console.error(error);
@@ -105,10 +136,10 @@ def run_cloud(tmp_path):
     harness = tmp_path / "cloud_models_harness.js"
     harness.write_text(_HARNESS, encoding="utf-8")
 
-    def run(routes):
+    def run(routes, click=False):
         proc = subprocess.run(
             [node, str(harness), str(CLOUD_JS)],
-            input=json.dumps({"routes": routes}),
+            input=json.dumps({"routes": routes, "click": click}),
             capture_output=True, text=True, timeout=30,
         )
         assert proc.returncode == 0, (
@@ -244,3 +275,22 @@ class TestModalHashclose:
         assert "addEventListener('hashchange'" in js
         for fn in ("closeAliasModal()", "closeAttrsModal()", "closeEditModal()"):
             assert fn in js
+
+
+class TestCpmToggleGuard:
+    """行开关 label 双触发守卫（E 终审 Important）：<label data-action="cpm-toggle">
+    内点击行文本/池 chip 的首次 click 先于 checkbox 翻转冒泡到委托根（读到旧值，
+    发出旧值 POST），浏览器随后对 checkbox 合成第二次 click（读到新值）——委托
+    必须只认 checkbox 自身的 click，恰一次 POST。vm 表达不了 label 合成点击的
+    浏览器语义（两击只有真实 DOM 可证，浏览器门禁 models.cpmSinglePost 覆盖），
+    此处钉守卫逻辑本身。"""
+
+    def test_label_text_click_ignored(self, run_cloud):
+        out = run_cloud(_routes([_DEEPSEEK], {}), click=True)
+        assert out["cpmSpanCalls"] == 0, "行文本点击不得触发开关（读到旧值）"
+
+    def test_checkbox_click_toggles_once(self, run_cloud):
+        out = run_cloud(_routes([_DEEPSEEK], {}), click=True)
+        assert out["cpmInputCalls"] == 1
+        assert out["cpmCall"] == {"provider": "deepseek", "model": "deepseek-chat",
+                                  "checked": True}

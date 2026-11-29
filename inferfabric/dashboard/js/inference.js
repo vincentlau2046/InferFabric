@@ -665,10 +665,14 @@
       }
       if (act === 'cpm-toggle') {
         // 云端模型行可路由开关（E2-B2）：复用 cloud.js 的 doCpmToggle
-        //（POST /admin/cloud/provider-models enable|disable + 重取渲染）
+        //（POST /admin/cloud/provider-models enable|disable + 重取渲染）。
+        // label 双触发守卫（E 终审 Important）：点击行文本/池 chip 的首次 click
+        // 先于 checkbox 翻转冒泡至此（读到旧值），浏览器随后对 checkbox 合成
+        // 第二次 click——只认 checkbox 自身的 click，恰一次 POST；
+        // 键盘 Space/Enter 激活的 click target 同为 checkbox，不受影响。
         var cpv = btn.getAttribute('data-provider');
         var ckc = btn.querySelector ? btn.querySelector('input') : null;
-        if (cpv && ckc && window.doCpmToggle) {
+        if (cpv && ckc && ev.target === ckc && window.doCpmToggle) {
           window.doCpmToggle(cpv, btn.getAttribute('data-model'), !!ckc.checked);
         }
         return;
