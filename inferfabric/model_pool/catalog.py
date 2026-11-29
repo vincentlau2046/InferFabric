@@ -113,10 +113,14 @@ def _cloud_entries(pm) -> list[dict]:
     models = getattr(cloud, "cloud_models", None) or {}
     out = []
     for key in sorted(models):
-        provider, _, model_id = key.partition("/")
-        if not provider or not model_id:
-            continue
         cm = models[key]
+        # #97：provider/model_id 以对象属性为准，不做键字符串拆分 —— 含 /
+        # 的 model_id（如 opencodex 的 kimi/k3.1-pro）短键会被 partition
+        # 拆出幽灵 provider/幽灵模型。每个可路由模型恒有前缀键（发现期双键
+        # 注册同一对象），仅前缀键入目录；短键信息由对象完整承载。
+        provider, model_id = cm.provider, cm.model_id
+        if not provider or not model_id or key != "{}/{}".format(provider, model_id):
+            continue
         protocols = [p for p, ok in (
             ("openai", getattr(cm, "openai_available", True)),
             ("anthropic", getattr(cm, "anthropic_available", False)),

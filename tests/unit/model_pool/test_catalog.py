@@ -202,3 +202,47 @@ class TestCatalogRoute:
         assert body["local"][0]["name"] == "qwen-small"
         assert body["cloud"][0]["provider"] == "prov"
 
+
+
+class TestCloudSlashModelId:
+    """#97：含 / 的 model_id（opencodex 命名空间模型）不做键字符串拆分 ——
+    幽灵 provider/幽灵模型不入目录；只认 CloudModel 对象属性 + 前缀键。
+
+    现场形态：opencodex 上游暴露 kimi/k3.1-pro、atlaswork/gpt-6.2-sol 等
+    model_id 含 / 的模型；发现期双键注册 = 短键（model_id 本身）+ 前缀键
+    （provider/model_id），两键映同一对象。configured providers =
+    {atlaswork, opencodex}。缺陷期 partition("/") 产出 provider=kimi 幽灵
+    与 atlaswork/gpt-6.2-sol 幽灵（provider 真实、模型不存在）。
+    """
+
+    def _pm(self):
+        cm_kimi = _make_cm(model_id="kimi/k3.1-pro", provider="opencodex")
+        cm_atl = _make_cm(model_id="atlaswork/gpt-6.2-sol", provider="opencodex")
+        return CatalogPM(cloud_models={
+            # 短键（model_id 含 /）— 键头不是 provider
+            "kimi/k3.1-pro": cm_kimi,
+            "atlaswork/gpt-6.2-sol": cm_atl,
+            # 前缀键（provider/model_id）— 目录唯一权威键
+            "opencodex/kimi/k3.1-pro": cm_kimi,
+            "opencodex/atlaswork/gpt-6.2-sol": cm_atl,
+        })
+
+    def test_no_ghost_provider_entries(self):
+        entries = {(e["provider"], e["model_id"]) for e in
+                   build_catalog(self._pm())["cloud"]}
+        assert not any(p == "kimi" for p, _ in entries), (
+            "provider 'kimi' 是幽灵 provider（键字符串拆分产物），不得入目录")
+        assert ("opencodex", "kimi/k3.1-pro") in entries
+
+    def test_no_ghost_model_under_real_provider(self):
+        entries = {(e["provider"], e["model_id"]) for e in
+                   build_catalog(self._pm())["cloud"]}
+        assert ("atlaswork", "gpt-6.2-sol") not in entries, (
+            "atlaswork 真实配置但该模型不存在于其名下 — 幽灵候选（衍生隐患）")
+        assert ("opencodex", "atlaswork/gpt-6.2-sol") in entries
+
+    def test_entries_exact_set_object_attr_source(self):
+        entries = {(e["provider"], e["model_id"]) for e in
+                   build_catalog(self._pm())["cloud"]}
+        assert entries == {("opencodex", "kimi/k3.1-pro"),
+                           ("opencodex", "atlaswork/gpt-6.2-sol")}
