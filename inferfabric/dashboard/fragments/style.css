@@ -36,6 +36,7 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-card: 10px;   /* F1：卡片圆角统一（计划规格 10px） */
   --radius-pill: 999px;
 
   --font-sans: -apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto,
@@ -81,6 +82,8 @@
   --ink-3:      #736a5d;
 
   --accent:     #d98e6e;   /* 品牌铜：仅"当前活跃"状态 + 主操作 */
+  --accent-ink: #241309; /* F1：accent 底上的前景（实算 #d98e6e 上 ≈6.86:1；
+                            旧 #fff 仅 ≈2.6:1 不达 AA） */
 
   --ok:         #3fb950;
   --warn:       #d29922;
@@ -105,6 +108,7 @@
   --ink-3:      #8a8172;
 
   --accent:     #b45a3c;
+  --accent-ink: #fff;    /* F1：#b45a3c 底实算 4.70:1；样机 #fff7f2 仅 4.44:1 不采 */
 
   --ok:         #1a7f37;
   --warn:       #9a6700;
@@ -148,7 +152,7 @@ a:hover { text-decoration: underline; }
 
 button { font-family: inherit; font-size: inherit; cursor: pointer; }
 
-::selection { background: var(--accent); color: #fff; }
+::selection { background: var(--accent); color: var(--accent-ink); }
 
 /* 键盘可见 focus */
 :focus-visible {
@@ -438,7 +442,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .if-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
   padding: var(--sp-2);
   display: flex;
   flex-direction: column;
@@ -555,6 +559,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .if-table th,
 .if-table td {
+  height: 40px;             /* F1：行高 40px（B2 行展开点击热区） */
   padding: var(--sp-1) var(--sp-1);
   text-align: left;
   border-bottom: 1px solid var(--border);
@@ -588,7 +593,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .btn:hover { background: var(--surface-2); }
 .btn-pri {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
   border-color: var(--accent);
 }
 .btn-pri:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
@@ -1275,7 +1280,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
-.cp-preset.selected .cp-mono { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cp-preset.selected .cp-mono { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .cp-preset-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cp-preset-name { font-size: var(--fs-table); font-weight: 600; color: var(--ink); }
 .cp-preset-meta {
