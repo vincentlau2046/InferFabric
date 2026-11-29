@@ -355,8 +355,36 @@
   }
 
   function renderTable() {
+    // F 期终审 I1：整表重渲（展开翻转 / Live 刷新 / 分页）重建 innerHTML 摧毁
+    // 聚焦行——键盘用户 Enter 展开后焦点落 body，后续 Space 滚动页面而非操作行。
+    // 跨渲染保焦：渲染前捕获聚焦行 req_id，渲染后同 req_id 行仍存在则原样聚焦；
+    // 无聚焦行 / 焦点在表外时不触发任何 focus()（不偷焦点）。
     var el = $('reqTable');
     if (!el) return;
+    var refocus = null;
+    try {
+      var ae = document.activeElement;
+      if (ae && typeof ae.getAttribute === 'function' &&
+          typeof ae.closest === 'function' &&
+          (typeof el.contains !== 'function' || el.contains(ae))) {
+        var frow = ae.closest('tr[data-req-id]');
+        if (frow && typeof frow.getAttribute === 'function') {
+          refocus = frow.getAttribute('data-req-id');
+        }
+      }
+    } catch (e) { /* activeElement 不可用不阻断渲染 */ }
+    _renderTableInner(el);
+    if (refocus != null && typeof el.querySelectorAll === 'function') {
+      var rows = el.querySelectorAll('tr[data-req-id]');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i] && typeof rows[i].getAttribute === 'function' &&
+            rows[i].getAttribute('data-req-id') === refocus &&
+            typeof rows[i].focus === 'function') { rows[i].focus(); break; }
+      }
+    }
+  }
+
+  function _renderTableInner(el) {
     if (_error) {
       el.innerHTML = '<div class="if-empty">读取失败 — 请求日志暂不可取' +
         ' <button type="button" class="if-btn-ghost" id="reqRetry">重试</button></div>';
@@ -383,7 +411,9 @@
       var l = logs[i] || {};
       var rid = l.req_id || ('row-' + i);
       var cls = _expanded[rid] ? ' req-row expanded' : ' req-row';
-      body += '<tr data-req-id="' + escHtml(rid) + '" class="' + cls.trim() + '">' +
+      // F2 键盘可达：行可聚焦 + aria-expanded 反映展开态（读屏/键盘用户可用）
+      body += '<tr data-req-id="' + escHtml(rid) + '" class="' + cls.trim() +
+        '" tabindex="0" aria-expanded="' + (_expanded[rid] ? 'true' : 'false') + '">' +
         _cols.map(function (c) { return cellHtml(c, l); }).join('') + '</tr>';
       if (_expanded[rid]) body += detailHtml(l);
     }
@@ -556,6 +586,15 @@
       if (!ev.target || typeof ev.target.closest !== 'function') return;
       var tr = ev.target.closest('tr[data-req-id]');
       if (tr) window.ifRequests.expand(tr.getAttribute('data-req-id'));
+    });
+    if (table) table.addEventListener('keydown', function (ev) {
+      // F2 键盘可达：Enter/Space 翻转聚焦行展开（与点击委托同径）；Space 阻止滚动
+      if (!ev || !ev.target || typeof ev.target.closest !== 'function') return;
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      var tr = ev.target.closest('tr[data-req-id]');
+      if (!tr) return;
+      if (ev.key === ' ' && typeof ev.preventDefault === 'function') ev.preventDefault();
+      window.ifRequests.expand(tr.getAttribute('data-req-id'));
     });
   }
 

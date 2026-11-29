@@ -53,17 +53,15 @@ def test_overview_has_no_hardcoded_device_limits():
     assert "5090" not in src
 
 
-# ── monitor.js: no fixed 600W axis ───────────────────────────────
+# ── monitor.js: power card retired (F3/M6) ───────────────────────
 
-def test_monitor_power_axis_is_data_driven():
+def test_monitor_power_card_retired():
+    """F3（M6）更新：功耗卡渲染随宿主 DOM 退役（D2），monitor.js 不再持有
+    任何功耗图/固定轴/采样引用；设备功耗的消费方整体移交 usage.js（null
+    语义契约由 usage.js 的取数渲染路径继续履行，见其自身测试）。"""
     src = _src("monitor.js")
     assert "max: 600" not in src                    # fixed TDP-capped axis
     assert "5090" not in src
-    # W axis derives its max from actual samples (or no-scale empty state)
-    assert "_niceCeil" in src
-
-
-def test_monitor_renders_unavailable_power_as_dash():
-    src = _src("monitor.js")
-    # avg power summary keeps the null → '—' contract
-    assert "avg_w != null" in src
+    assert "_niceCeil" not in src                   # data-driven axis helper gone with the card
+    assert "avg_w" not in src                       # power summary path gone with the card
+    assert "device_power" not in src                # no direct device-power consumption left

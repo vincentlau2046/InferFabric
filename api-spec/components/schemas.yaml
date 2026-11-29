@@ -102,8 +102,7 @@ StreamChunk:
           index:
             type: integer
           finish_reason:
-            type: string
-            nullable: true
+            type: [string, "null"]
 
 EmbeddingRequest:
   type: object
@@ -568,17 +567,13 @@ StatusResponse:
     gpu_util_pct:
       type: number
     vllm_pid:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
     comfyui_pid:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
     tts_pid:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
     asr_pid:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
     local_services:
       type: object
 
@@ -606,8 +601,7 @@ ModelListEntry:
     quantization:
       type: string
     context_window:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
 
 ModelListResponse:
   type: array
@@ -684,6 +678,9 @@ MetricsResponse:
 
 RequestLogResponse:
   type: object
+  description: >
+    Row shape is shared by both modes; `req_id`/`pool` and the
+    `total`/`failed_total`/`until` envelope fields are window-mode only.
   properties:
     logs:
       type: array
@@ -698,22 +695,63 @@ RequestLogResponse:
             type: integer
           tokens_in:
             type: integer
+          tokens_in_cached:
+            type: integer
+            description: Cached prompt tokens (0 when the backend reports none)
           tokens_out:
             type: integer
           ttft_ms:
-            type: number
-            nullable: true
+            type: [number, "null"]
           duration_ms:
-            type: number
-            nullable: true
+            type: [number, "null"]
           route:
             type: string
           key_name:
             type: string
-          error:
+            description: Display name of the API key used — never key material
+          agent:
             type: string
+            description: Client agent id (empty when not identifiable)
+          ua:
+            type: string
+          error:
+            type: [string, "null"]
+            description: >
+              Legacy mode: the stored upstream error text, returned as-is
+              (possibly empty; may contain provider diagnostic detail).
+              Window mode: always null.
+          req_id:
+            type: string
+            description: Window mode only — server-assigned row id
+          pool:
+            type: [object, "null"]
+            description: >
+              Window mode only — safe pool summary projection; null when
+              the row was not served through a model pool.
+            properties:
+              name:
+                type: string
+              route_kind:
+                type: [string, "null"]
+                enum: [local, cloud, null]
+              target_port:
+                type: [integer, "null"]
+                description: Not recorded historically; currently always null
+              retry_count:
+                type: [integer, "null"]
+              fallback_count:
+                type: [integer, "null"]
     count:
       type: integer
+    total:
+      type: integer
+      description: Window mode only — rows matching filters in the window
+    failed_total:
+      type: integer
+      description: Window mode only — failed (status ≥ 400) rows in the window
+    until:
+      type: number
+      description: Window mode only — the closing timestamp used for this page (window is [until − window, until), until excluded)
 
 HistoryResponse:
   type: array
@@ -795,11 +833,9 @@ SnapshotRequestLogEntry:
     tokens_out:
       type: integer
     ttft_ms:
-      type: number
-      nullable: true
+      type: [number, "null"]
     duration_ms:
-      type: number
-      nullable: true
+      type: [number, "null"]
     route:
       type: string
     key_name:
@@ -963,36 +999,28 @@ DeviceSnapshot:
       enum: [unified, vram, unknown]
       description: Decides the UI label — unified (Apple 整机统一内存) | vram (NVIDIA 聚合显存) | unknown
     memory_used_mb:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
       description: "Used memory MiB (unified: vm_stat 水位；vram: nvidia-smi 已用，多卡聚合)"
     memory_total_mb:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
       description: "PHYSICAL total MiB (unified: sysctl hw.memsize；vram: nvidia-smi 总显存) — never the budget"
     memory_budget_mb:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
       description: "Schedulable inference budget MiB (Apple: B=RAM−系统保留；NVIDIA: 策略上限) — not realtime-free, not the physical total"
     utilization_pct:
-      type: number
-      nullable: true
+      type: [number, "null"]
       description: GPU utilization % (NVIDIA; Apple 无已验证来源，本期不采)
     power_w:
-      type: number
-      nullable: true
+      type: [number, "null"]
       description: GPU power W (NVIDIA 多卡求和)
     temperature_c:
-      type: number
-      nullable: true
+      type: [number, "null"]
       description: GPU temperature °C (NVIDIA 多卡平均)
     clock_mhz:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
       description: GPU clock MHz (NVIDIA 多卡平均)
     pressure_level:
-      type: integer
-      nullable: true
+      type: [integer, "null"]
       description: Memory pressure level — 1 正常 / 2 警告 / 3 严重 (Apple Silicon only; NVIDIA 后端不支持)
     timestamp:
       type: number

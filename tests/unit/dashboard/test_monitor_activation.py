@@ -66,8 +66,9 @@ async function run() {
   if (scenario === 'claim-no-sample-reject' || scenario === 'claim-no-sample-empty') {
     active = 'tab-monitor.usage';
     const btn = { hasAttribute: k => k === 'data-claim', getAttribute: () => 'unknown',
-                  closest: (sel) =>
-                    sel === '[data-claim], [data-claim-ua], [data-del]' ? btn : null };
+                  // F3 后 data-del 委托已撤（Agent 卡渲染退役），选择器收窄为
+                  // '[data-claim], [data-claim-ua]'——桩按 data-claim 语义命中
+                  closest: (sel) => String(sel).indexOf('data-claim') >= 0 ? btn : null };
     for (const fn of docHandlers.click || []) {
       fn({ target: btn, preventDefault() {} });
     }

@@ -36,6 +36,7 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-card: 10px;   /* F1：卡片圆角统一（计划规格 10px） */
   --radius-pill: 999px;
 
   --font-sans: -apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto,
@@ -81,10 +82,16 @@
   --ink-3:      #736a5d;
 
   --accent:     #d98e6e;   /* 品牌铜：仅"当前活跃"状态 + 主操作 */
+  --accent-ink: #241309; /* F1：accent 底上的前景（实算 #d98e6e 上 ≈6.86:1；旧 #fff 仅 ≈2.6:1 不达 AA） */
+  --accent-strong: #d98e6e; /* I2：accent 12% 着色底上的文字（dark 与 accent 同值，实算 ≈5.9/5.5） */
 
   --ok:         #3fb950;
   --warn:       #d29922;
   --crit:       #f85149;
+  /* I2：着色底（color-mix 12%）上的状态文字——dark 与基色同值（除 crit 提亮一档达 AA） */
+  --ok-ink:     #3fb950;
+  --warn-ink:   #d29922;
+  --crit-ink:   #ff6b60;
   --info:       #58a6ff;
 
   --overlay:    rgba(12, 10, 7, 0.72);
@@ -105,10 +112,16 @@
   --ink-3:      #8a8172;
 
   --accent:     #b45a3c;
+  --accent-ink: #fff;    /* F1：#b45a3c 底实算 4.70:1；样机 #fff7f2 仅 4.44:1 不采 */
+  --accent-strong: #9c4526; /* I2：accent 12% 着色底上的文字（实算 4.97/5.46 达 AA；#b45a3c 仅 3.66/4.02） */
 
   --ok:         #1a7f37;
   --warn:       #9a6700;
   --crit:       #cf222e;
+  /* I2：着色底（color-mix 12%）上的状态文字——较基色压深一档达 AA（基色留作描边/无边框场景） */
+  --ok-ink:     #1a6b2f;   /* 实算 5.09/5.62；#1a7f37 仅 3.92/4.33 */
+  --warn-ink:   #7d5200;   /* 实算 5.29/5.85；#9a6700 仅 3.78/4.17 */
+  --crit-ink:   #b62324;   /* 实算 4.83/5.31；#cf222e 仅 4.01/4.40 */
   --info:       #0969da;
 
   --overlay:    rgba(48, 42, 34, 0.5);
@@ -148,7 +161,7 @@ a:hover { text-decoration: underline; }
 
 button { font-family: inherit; font-size: inherit; cursor: pointer; }
 
-::selection { background: var(--accent); color: #fff; }
+::selection { background: var(--accent); color: var(--accent-ink); }
 
 /* 键盘可见 focus */
 :focus-visible {
@@ -315,7 +328,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   color: var(--ink-2);
 }
 .if-nav-item.active {
-  color: var(--accent);
+  color: var(--accent-strong); /* I2：着色底文字用加强档（light #b45a3c 仅 3.66/4.02） */
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
 }
@@ -438,7 +451,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .if-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
   padding: var(--sp-2);
   display: flex;
   flex-direction: column;
@@ -555,6 +568,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .if-table th,
 .if-table td {
+  height: 40px;             /* F1：行高 40px（B2 行展开点击热区） */
   padding: var(--sp-1) var(--sp-1);
   text-align: left;
   border-bottom: 1px solid var(--border);
@@ -588,7 +602,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .btn:hover { background: var(--surface-2); }
 .btn-pri {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
   border-color: var(--accent);
 }
 .btn-pri:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
@@ -630,7 +644,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .if-subnav-btn:hover { background: var(--surface-2); color: var(--ink); }
 .if-subnav-btn.on {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  color: var(--accent-strong); /* I2：同 nav active */
   font-weight: 600;
 }
 .view-sub { display: none; }
@@ -1275,7 +1289,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
-.cp-preset.selected .cp-mono { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cp-preset.selected .cp-mono { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .cp-preset-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cp-preset-name { font-size: var(--fs-table); font-weight: 600; color: var(--ink); }
 .cp-preset-meta {
@@ -1350,9 +1364,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   line-height: 1.4;
 }
 .cp-test-result svg { width: 13px; height: 13px; flex: 0 0 auto; margin-top: 2px; }
-.cp-test-result.ok   { color: var(--ok);   background: color-mix(in srgb, var(--ok) 12%, transparent);   border-color: color-mix(in srgb, var(--ok) 30%, var(--border)); }
-.cp-test-result.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); border-color: color-mix(in srgb, var(--warn) 30%, var(--border)); }
-.cp-test-result.fail { color: var(--crit); background: color-mix(in srgb, var(--crit) 12%, transparent); border-color: color-mix(in srgb, var(--crit) 30%, var(--border)); }
+.cp-test-result.ok   { color: var(--ok-ink);   background: color-mix(in srgb, var(--ok) 12%, transparent);   border-color: color-mix(in srgb, var(--ok) 30%, var(--border)); }   /* I2：着色底文字用 ink 档 */
+.cp-test-result.warn { color: var(--warn-ink); background: color-mix(in srgb, var(--warn) 12%, transparent); border-color: color-mix(in srgb, var(--warn) 30%, var(--border)); }
+.cp-test-result.fail { color: var(--crit-ink); background: color-mix(in srgb, var(--crit) 12%, transparent); border-color: color-mix(in srgb, var(--crit) 30%, var(--border)); }
 .cp-test-result.stale { color: var(--ink-2); }
 /* Provider 表"测试"列：图标 + 文本 + 时间（HH:MM）双编码 */
 .cp-test { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-table); }
