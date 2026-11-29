@@ -352,3 +352,33 @@ class TestProviderModelsPersistenceFailure:
         h._handle_cloud_provider_models(pm)
         data, status = _last_sent(h)
         assert status == 500
+
+class TestGlobalModelsSlashModelId:
+    """#97：GET /admin/cloud/providers 全局 models 数组按 (provider, model_id)
+    对象属性去重 —— 含 / 的 model_id（kimi 整类）不得漏报，双键不重复。"""
+
+    def test_slash_model_ids_present_and_deduplicated(self, tmp_path):
+        pm, cd, _ = _make_pm(tmp_path)
+        cm_k3 = CloudModel(model_id="kimi/k3", provider="opencodex",
+                           discovered_at=time.time())
+        cm_k31 = CloudModel(model_id="kimi/k3.1-pro", provider="opencodex",
+                            discovered_at=time.time())
+        cm_k31m = CloudModel(model_id="kimi/k3[1m]", provider="opencodex",
+                             discovered_at=time.time())
+        cm_glm = CloudModel(model_id="glm-5", provider="opencodex",
+                            discovered_at=time.time())
+        cd._cloud_models = {
+            # 发现期双键注册原样形态：短键（model_id 本身）+ 前缀键，同对象
+            "kimi/k3": cm_k3, "opencodex/kimi/k3": cm_k3,
+            "kimi/k3.1-pro": cm_k31, "opencodex/kimi/k3.1-pro": cm_k31,
+            "kimi/k3[1m]": cm_k31m, "opencodex/kimi/k3[1m]": cm_k31m,
+            "glm-5": cm_glm, "opencodex/glm-5": cm_glm,
+        }
+        h = _make_handler("GET", {})
+        h.path = "/admin/cloud/providers"
+        h._handle_cloud_providers(pm)
+        data, status = _last_sent(h)
+        assert status == 200
+        ids = [m["id"] for m in data["models"]]
+        assert set(ids) == {"kimi/k3", "kimi/k3.1-pro", "kimi/k3[1m]", "glm-5"}
+        assert len(ids) == len(set(ids)), "双键注册不得造成全局列表重复条目"

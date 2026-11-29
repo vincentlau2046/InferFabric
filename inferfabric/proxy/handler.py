@@ -3612,17 +3612,19 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     "key_source": key_source,
                     "preset_id": cfg.preset_id,
                 })
-            # Include cloud models with capabilities (deduplicate: skip provider/ prefixed keys)
+            # Include cloud models with capabilities. Dual-key registry:
+            # short name + "provider/model_id" prefix key (same object).
+            # #97: dedup by (provider, model_id) object attributes — a "/"
+            # in the key does not distinguish them (slash-containing
+            # model_ids like opencodex's kimi/k3.1-pro would be dropped
+            # entirely by key-string filtering).
             models = []
-            seen_ids = set()
+            seen_pairs = set()
             for mid, cm in pm.cloud.cloud_models.items():
-                # Dual-key registry: "model_id" + "provider/model_id"
-                # Only emit the short-name entry to avoid duplicates
-                if "/" in mid:
+                pair = (cm.provider, cm.model_id)
+                if pair in seen_pairs:
                     continue
-                if cm.model_id in seen_ids:
-                    continue
-                seen_ids.add(cm.model_id)
+                seen_pairs.add(pair)
                 d = cm.to_api_dict()
                 d["provider"] = cm.provider
                 d["openai_available"] = cm.openai_available
