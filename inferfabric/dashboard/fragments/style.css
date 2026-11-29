@@ -1457,9 +1457,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .cpm-hint { color: var(--ink-3); font-weight: 400; font-size: 11px; }
 .cpm-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   max-height: 220px;
   overflow-y: auto;
 }
@@ -2068,7 +2068,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 /* 候选卡两列（2026-11-29 用户裁决：列表挤压） */
 .mp-cands {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-1);
   margin: var(--sp-1) 0;
 }
