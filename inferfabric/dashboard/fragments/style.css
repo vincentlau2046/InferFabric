@@ -2077,7 +2077,8 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   overflow: hidden;
 }
 .mp-cands .mp-cand-idline,
-.mp-cands .mp-cand-status {
+.mp-cands .mp-cand-status,
+.mp-cands .mp-cand-main {
   min-width: 0;
   overflow: hidden;
 }
