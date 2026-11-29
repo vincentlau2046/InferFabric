@@ -390,3 +390,99 @@ def test_d1_agent_unknown_key_passthrough(tmp_path):
     assert set(agents) == {"unknown", "unidentified"}
     assert agents["unknown"]["requests"] == 2
     assert agents["unidentified"]["requests"] == 1
+
+
+# ═══════════════════════════════════════════════════════════════
+# D 期补验回归（B1 / I1 / M2）
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_bare_local_route_is_local_identity(tmp_path):
+    """B1（Blocking）：生产主路径写裸 route="local"（chat_handlers/
+    handler/request_logger 默认值），身份规则只认 `local:` 前缀会把
+    本地行整体归 unknown——series.local 全 0、模型显示「未知路由」、
+    scope=local 近似空。裸 local 与 local:<model> 必须同为 local。"""
+    db = IFFDB(data_dir=tmp_path)
+    now = time.time()
+    db.insert_request_log([
+        _drow(now - 60, "l1", "glm-5", route="local"),
+        _drow(now - 50, "l2", "qwen3", route="local:qwen3"),
+    ])
+    report = build_monitor_report(db, window="1h", until=now)
+    models = {(m["location"], m["model"]): m for m in report["models"]}
+    assert set(models) == {("local", "glm-5"), ("local", "qwen3")}
+    for (loc, _name), m in models.items():
+        assert loc == "local"
+        assert m["provider"] == ""
+    b = report["series"][-1]
+    assert b["local"]["requests"] == 2
+    assert b["unknown"]["requests"] == 0
+    local = build_monitor_report(db, window="1h", until=now, scope="local")
+    assert local["totals"]["requests"] == 2
+    assert {m["model"] for m in local["models"]} == {"glm-5", "qwen3"}
+
+
+def test_cost_coverage_partial_when_cloud_rows_unpriced(tmp_path):
+    """I1：已计价云行 + 未计价云行并存 → coverage="partial"（金额是
+    下界），不得冒充 "priced" 全量；未计价行按 0 计不改变这一点。"""
+    from inferfabric.metrics_aggregator import CloudModelPrice
+    db = IFFDB(data_dir=tmp_path)
+    now = time.time()
+    db.insert_request_log([
+        _drow(now - 60, "p1", "glm-5", route="cloud:zhipu",
+              cloud_provider="zhipu"),
+        _drow(now - 50, "p2", "qwen3", route="cloud:deepseek",
+              cloud_provider="deepseek"),
+    ])
+    prices = {"glm-5": CloudModelPrice(price_input=2.0, price_output=8.0)}
+    report = build_monitor_report(db, window="1h", until=now, prices=prices)
+    totals = report["totals"]
+    assert totals["cost_coverage"] == "partial"
+    assert abs(totals["cost_estimate"] - 0.00018) < 1e-9
+    # 模型级覆盖态：已计价 glm-5 → priced；未配价 qwen3 → None（未计价）
+    models = {m["model"]: m for m in report["models"]}
+    assert models["glm-5"]["cost_coverage"] == "priced"
+    assert models["qwen3"]["cost_coverage"] is None
+
+
+def test_cost_coverage_partial_per_model_and_agent(tmp_path):
+    """I1（模型/客户端级）：同一 (location,provider,model) 内既有已计价行
+    （带 cloud_provider 列）又有未计价行（route 解析出 provider 但列缺失）
+    → 该模型/客户端 cost_coverage="partial"（金额是下界，展示层须标注）。"""
+    from inferfabric.metrics_aggregator import CloudModelPrice
+    db = IFFDB(data_dir=tmp_path)
+    now = time.time()
+    db.insert_request_log([
+        _drow(now - 60, "m1", "glm-5", route="cloud:zhipu",
+              cloud_provider="zhipu", agent="alice"),
+        _drow(now - 50, "m2", "glm-5", route="cloud:zhipu/glm-5",
+              agent="alice"),          # cloud_provider 列缺失 → 未计价证据
+    ])
+    prices = {"glm-5": CloudModelPrice(price_input=2.0, price_output=8.0)}
+    report = build_monitor_report(db, window="1h", until=now, prices=prices)
+    assert report["totals"]["cost_coverage"] == "partial"
+    m = report["models"][0]
+    assert (m["location"], m["provider"], m["requests"]) == ("cloud", "zhipu", 2)
+    assert m["cost_coverage"] == "partial"
+    alice = {a["agent"]: a for a in report["agents"]}["alice"]
+    assert alice["cost_coverage"] == "partial"
+
+
+def test_monitor_cache_keyed_by_prices(tmp_path):
+    """M2：报告缓存键必须含价格配置——改价后 TTL 内不得复用旧价报告。"""
+    from inferfabric.metrics_aggregator import CloudModelPrice
+    db = IFFDB(data_dir=tmp_path)
+    now = time.time()
+    db.insert_request_log([
+        _drow(now - 60, "c1", "glm-5", route="cloud:zhipu",
+              cloud_provider="zhipu"),
+    ])
+    cache = MonitorReportCache(ttl_s=60.0)
+    p1 = {"glm-5": CloudModelPrice(price_input=2.0, price_output=8.0)}
+    p2 = {"glm-5": CloudModelPrice(price_input=4.0, price_output=16.0)}
+    r1 = cache.get_or_build(db, window="1h", until=now, prices=p1)
+    same = cache.get_or_build(db, window="1h", until=now, prices=p1)
+    r2 = cache.get_or_build(db, window="1h", until=now, prices=p2)
+    assert same is r1                     # 同价仍命中缓存
+    assert abs(r1["totals"]["cost_estimate"] - 0.00018) < 1e-9
+    assert abs(r2["totals"]["cost_estimate"] - 0.00036) < 1e-9   # 新价重建
