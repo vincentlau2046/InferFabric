@@ -494,10 +494,11 @@ class TestModelIdentityPoolSemantics:
     现场证据（7.12.25 生产库）：fabric-lite/max/flash 全是 503/401 失败行、
     route='local' 裸写、0 tokens（本机池未配置）。"""
 
-    def test_pool_bare_local_rows_classified_pool(self):
+    def test_pool_bare_local_rows_classified_unknown(self):
         from inferfabric.monitor_report import model_identity
         loc, provider, model = model_identity({"model": "fabric-lite", "route": "local", "status": 503})
-        assert loc == "pool"
+        # 2026-11-29 用户裁决：池逻辑名归 unknown（不进模型分解）
+        assert loc == "unknown"
         assert model == "fabric-lite"
 
     def test_pool_cloud_route_resolves_real_model(self):
