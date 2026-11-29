@@ -325,7 +325,10 @@
         '<div class="skeleton-row"></div></div>';
       return;
     }
-    var models = _report.models || [];
+    var models = (_report.models || []).filter(function (m) {
+      // 2026-11-29 用户裁决：池逻辑名（fabric-*）与未知路由不进模型分解
+      return m.location !== 'unknown';
+    });
     if (!models.length) {
       el.innerHTML = '<div class="if-empty">窗口内暂无模型用量</div>';
       return;
