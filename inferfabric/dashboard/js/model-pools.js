@@ -577,6 +577,12 @@
       // .mp-cand-active 卡内显示（chosen 翻转走 applyDynamic 类切换）
       + '<span class="mp-cand-inuse mono" data-mp-inuse="' + esc(c.id)
       + '">调用中</span>'
+      // #103：长目标名省略时给出键盘/触屏可达的完整值（只在会截断时出现）
+      + ((c.target && c.target.length > 24)
+          ? '<details class="mp-cand-full"><summary id="mp-full-'
+            + esc(pool) + '-' + esc(c.id) + '">完整目标</summary>'
+            + '<code class="mono">' + esc(c.target) + '</code></details>'
+          : '')
       + '</span>'
       + '</div>'
       + '<div class="mp-cand-status">'
@@ -1147,7 +1153,20 @@
         + treeHtml(def, rt) + '</div>';
       html += '<div id="mpCardsView"' + (_viewMode === 'cards' ? '' : ' class="mp-view-hidden"') + '>'
         + cardsHtml(def, st, rt, _catalog) + '</div>';
+      // #103：键盘焦点跨重建保留（目录惰性预热在 focusin 时取数并重建面板，
+      // 旧实现重建后焦点落回 body，键盘用户第一次进入面板即失去位置）
+      var focusId = null;
+      try {
+        var ae = document.activeElement;
+        if (ae && box.contains(ae) && ae.id) focusId = ae.id;
+      } catch (e2) { /* 焦点读取失败不阻塞渲染 */ }
       box.innerHTML = html;
+      if (focusId) {
+        try {
+          var refocus = document.getElementById(focusId);
+          if (refocus && typeof refocus.focus === 'function') refocus.focus();
+        } catch (e3) { /* 元素已消失则放弃 */ }
+      }
       startCountdown();
     } catch (e) {
       _lastSig = null;   // 评审 I5：异常页替换面板 → 失效签名

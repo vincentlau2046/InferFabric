@@ -5,9 +5,26 @@
 | 范围 | 状态 | 下一道门禁 |
 |---|---|---|
 | P0：云端横排、池标题与用量归属（#101，版本记录 #102） | 已合并；发布前目视与几何补验未过。Mac 评估时运行 7.12.25，未重启 | 目标名称可读，写操作控件不被遮挡。不以分栏数、pytest 绿或 PR 合并替代验收 |
-| P0 补修：模型名称和路由候选身份 | 已复现：1440px 时路由目标名宽度为 0；云模型行内容伸进相邻列 | 同样本新旧对照、点击与焦点回归、双端签收。只涉及模型/路由展示，不改转发或池策略 |
-| P1a：页内分类 | 方案就绪，未实施 | 模型按引擎/厂商，路由按池；轮询、键盘、未配置与动态组 |
+| P0 补修：模型名称和路由候选身份 | 本文档所在 PR：候选名称独占行 + 容器定列 + 详情展开；云模型行全宽 + 详情展开；面板重建保焦点。浏览器门禁修前 RED、修后 8/8；全量 3254 passed | Linux 端同 SHA 签收；之后才转 ready、合并、部署 |
+| P1a：页内分类 | 方案就绪，未实施 | 模型按引擎/厂商，路由按池；轮询保焦点、`aria-selected`/tabpanel、切组零写请求、未配置与动态组 |
 | P1b / P1c：请求、共用窄屏壳、状态、用量、配置 | 六个主视图已用合成数据审视；不是所有配置子页均已目视验收 | 按页留宽窄屏、双主题前后证据 |
-| P2：设备与主机监控 | 已核对 Apple 统一内存语义和 CPU 数据缺口，未实施 | Mac 与 NVIDIA 分别验证能力/缺测；不将缺测写成零 |
+| P2：设备与主机监控 | 已核对 Apple 统一内存语义和 CPU 数据缺口，未实施 | Mac 与 NVIDIA 分别验证能力/缺测；不将缺测写成零；CPU 标注「1 分钟负载（按核归一）」 |
 
-不在范围：更换六区导航、改模型路由策略、生产库迁移、新增特权 GPU 探针。在候选修复合并前不部署 7.12.26；真实上线以新部署 commit 的注释 tag、重启后检查脚本和运行版本为准。
+## 验收基线（可证伪）
+
+- Mac 全量基线（2026-11-30，本 PR）：`tests/unit/ + tests/integration/` → **3254 passed / 0 failed**。
+- Ubuntu 已知环境基线（vince-pc，2026-11-29）：以下 4 例失败为环境族，不属于回归：
+  - `tests/unit/test_connect_clients.py::test_apply_then_rollback_restores_bytes_and_unrelated_settings[codex]`
+  - `tests/unit/test_connect_clients.py::test_missing_file_rollback_removes_only_managed_file[codex]`
+  - `tests/unit/test_connect_clients.py::test_malformed_or_conflicting_config_leaves_original_untouched`
+  - （以上三例同因：本机缺 tomlkit，`ConnectError: codex: tomlkit not installed`）
+  - `tests/integration/test_parent_watch_orphan.py::test_gateway_exits_after_parent_sigkill`（本机无 `/bin/zsh`）
+- 规则：**签收 = 基线外新增失败 0**；基线本身变化须先修改本清单再签，不允许用「既有环境」叙事吞掉新失败。
+- 注：隔离门禁用例时不要给整个套件注入非默认 `IFF_STATE_DIR`（5 个路径类用例按缺省 `~/.inferfabric` 断言，会假失败）。
+
+## 发布纪律
+
+- P0 通过前不打 `v7.12.26` tag；tag 属发布动作，与部署同门禁（需求评估 → tag → 重启 → 重启后检查）。
+- 当前生产 Mac 网关运行 7.12.25；launchd 的 WorkingDirectory 已钉在 `v7.12.25`（detached），候选代码合入前不会被自动重启加载。
+
+不在范围：更换六区导航、改模型路由策略、生产库迁移、新增特权 GPU 探针。

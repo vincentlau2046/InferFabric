@@ -1477,6 +1477,60 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   white-space: nowrap;
 }
 .cpm-item:hover { background: var(--surface-2); }
+/* #103：云端模型身份行 —— ID 独占名称行（可省略），池归属/协议证据收进
+ * <details> 详情（键盘可达、读屏取完整值）。整张厂商卡全宽，两列模型
+ * 各自拿到约半幅宽，不再出现「274px 的 ID 塞 124px 单元格」。 */
+.cp-cloud-grp .cpm-item {
+  max-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.cp-cloud-grp .cp-model-id {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-model-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--sp-1);
+  min-width: 0;
+}
+.cp-model-line .cp-model-meta {
+  /* 关闭态只占「详情」二字宽；展开态独占整行（隐藏的 code 不得撑宽
+     flex 基准 —— 1024px 实测 791px 宽把相邻格压住并拦截点击） */
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.cp-model-line .cp-model-meta[open] { flex: 1 1 100%; }
+.cp-model-line .cp-model-meta > summary { width: fit-content; }
+.cp-model-line .cp-model-meta summary {
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+.cp-model-line .cp-model-meta[open] summary,
+.cp-model-line .cp-model-meta summary:hover { color: var(--ink-2); background: var(--surface-2); }
+.cp-model-line .cp-model-stack {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+.cp-model-line .cp-model-stack { max-width: 100%; }
+.cp-model-line .cp-model-stack > code { color: var(--ink-2); word-break: break-all; }
+#cloudModelsList { display: flex; flex-direction: column; gap: var(--sp-2); }
+#cloudModelsList > .cp-cloud-grp { width: 100%; }
+@media (max-width: 680px) {
+  .cp-cloud-grp .cpm-list { grid-template-columns: 1fr; }
+}
 .cpm-item:has(input:checked) { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
 .cpm-check {
   /* 原生 checkbox：无障碍零债务；铜色仅勾选态（勾选 = 所有权） */
@@ -2065,29 +2119,35 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   margin-bottom: 4px;
   min-width: 0;
 }
-/* 候选卡两列（2026-11-29 用户裁决：列表挤压） */
+/* #103 修正：身份（名称）独占行，标签下沉副行，操作独占末行。
+ * 两列由容器宽度决定（auto-fit）：卡片内宽不足两张 260px 时自动单列
+ * （2026-11-29 浏览器实测：1440px 下 11 个命名空间长 ID + 双协议时
+ * 目标名被挤到 0） */
 .mp-cands {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: var(--sp-1);
   margin: var(--sp-1) 0;
 }
-.mp-cands .mp-cand-card {
-  min-width: 0;
-  overflow: hidden;
+.mp-cands .mp-cand-card { min-width: 0; overflow: hidden; }
+.mp-cands .mp-cand-idline { flex-wrap: wrap; row-gap: var(--sp-1); }
+.mp-cands .mp-cand-main { flex-wrap: wrap; row-gap: var(--sp-1); }
+.mp-cands .mp-cand-target { flex: 1 1 16ch; display: block; }
+.mp-cands .mp-cand-kind,
+.mp-cands .mp-cand-pri,
+.mp-cands .mp-proto-badge,
+.mp-cands .mp-cand-inuse { flex: 0 0 auto; }
+.mp-cands .mp-cand-status { flex-wrap: wrap; row-gap: var(--sp-1); }
+.mp-cands .mp-inline-sel { flex: 0 1 32ch; min-width: 15ch; max-width: 100%; }
+.mp-cands .mp-cand-ops { padding-left: 0; }
+/* #103：长目标完整值展开（键盘/触屏可达，非 hover-only） */
+.mp-cand-full { flex: 1 1 100%; font-size: 11px; color: var(--ink-3); }
+.mp-cand-full summary {
+  cursor: pointer; padding: 2px 4px; border-radius: var(--radius-sm);
 }
-.mp-cands .mp-cand-idline,
-.mp-cands .mp-cand-status,
-.mp-cands .mp-cand-main {
-  min-width: 0;
-  overflow: hidden;
-}
-.mp-cands .mp-cand-target {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.mp-cand-full[open] summary,
+.mp-cand-full summary:hover { color: var(--ink-2); background: var(--surface-2); }
+.mp-cand-full code { display: block; color: var(--ink-2); word-break: break-all; margin: 2px 0; }
 .mp-unconfigured-badge {
   flex: none; font-size: 11px; padding: 1px 8px;
   border-radius: var(--radius-pill);
