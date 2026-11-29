@@ -1266,13 +1266,23 @@
             ' · 优先级 P' + pl[i].priority + '">池 ' + esc(pl[i].pool) +
             ' · P' + pl[i].priority + '</span>';
         }
+        // #103：身份（模型 ID）只放名称行；池归属/协议证据降级为可展开
+        // 详情（details 原生键盘可达，读屏不丢完整值）。名称不再被
+        // 池/协议 chip 挤出可视区（2026-11-29 实测 ID 274px 落在 124px 格内）。
+        var meta = poolChips + chips;
         rows +=
-          '<label class="cpm-item' + (inReg ? '' : ' cpm-off') + '"' +
-            ' data-action="cpm-toggle" data-provider="' + esc(p.name) + '" data-model="' + esc(id) + '">' +
-            '<input type="checkbox"' + (inReg ? ' checked' : '') + '>' +
-            '<span class="cp-model-id mono">' + esc(id) + '</span>' +
-            poolChips + chips +
-          '</label>';
+          '<div class="cp-model-line' + (inReg ? '' : ' cpm-off') + '">' +
+            '<label class="cpm-item cp-model-name" data-action="cpm-toggle"' +
+              ' data-provider="' + esc(p.name) + '" data-model="' + esc(id) + '">' +
+              '<input type="checkbox"' + (inReg ? ' checked' : '') + '>' +
+              '<span class="cp-model-id mono">' + esc(id) + '</span>' +
+            '</label>' +
+            ((meta || (typeof id === 'string' && id.length > 24))
+              ? '<details class="cp-model-meta"><summary>详情</summary>' +
+                  '<div class="cp-model-stack"><code class="mono">' + esc(p.name) + '/' + esc(id) + '</code>' + meta + '</div>' +
+                '</details>'
+              : '') +
+          '</div>';
       });
       html +=
         '<div class="if-card cp-cloud-grp">' +
