@@ -2082,6 +2082,12 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   min-width: 0;
   overflow: hidden;
 }
+.mp-cands .mp-cand-target {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mp-unconfigured-badge {
   flex: none; font-size: 11px; padding: 1px 8px;
   border-radius: var(--radius-pill);
