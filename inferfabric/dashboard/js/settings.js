@@ -349,12 +349,14 @@
     }
   }
 
-  /* 关于卡：版本（snapshot.system.version）+ 快照 rev（sync_meta.rev，etag 前 8 位）。
+  /* 关于卡：版本（store 顶层 version 键 —— fetchSnapshot 把 /api/snapshot
+   * 归一化为顶层 version，#navVer 同源；snap.system 拆解后不入库，无 'system'
+   * 键）+ 快照 rev（sync_meta.rev，etag 前 8 位）。
    * 字段缺失 → 「—」占位，不白屏。 */
   function renderAbout() {
-    var sys = store.get('system') || {};
+    var v = store.get('version');
     var ver = $('aboutVersion');
-    if (ver) ver.textContent = sys.version ? 'v' + sys.version : '—';
+    if (ver) ver.textContent = v ? 'v' + v : '—';
     var sm = store.get('sync_meta') || {};
     var rev = $('aboutRev');
     if (rev) rev.textContent = sm.rev || '—';

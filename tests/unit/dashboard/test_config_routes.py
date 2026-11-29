@@ -158,10 +158,13 @@ class TestSettingsGatewayBehavior:
         assert hints and "重启后回到 env 值" in hints[0]["m"]
 
     def test_about_card_renders_version_rev(self, run_panel):
+        # 种子必须是真实 store 形状：fetchSnapshot 把 /api/snapshot 归一化为
+        # 顶层 version 键（#navVer 同源），snap.system 拆解进 gpu/mem/cpu 后
+        # 不入库 —— E 期浏览器门禁抓过 'system' 键假绿（mock 与真实 store 脱节）。
         out = run_panel(_routes({"active": False, "policy": None,
                                  "enforced": False, "key_count": 0,
                                  "keys": [], "password_set": False}),
-                        snapshot={"system": {"version": "7.12.21"},
+                        snapshot={"version": "7.12.21",
                                   "sync_meta": {"rev": "abc12345",
                                                 "ts": 1764000000}})
         assert out["dyn"]["aboutVersion"]["textContent"] == "v7.12.21"
