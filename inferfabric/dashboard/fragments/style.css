@@ -397,6 +397,16 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .if-grid > [class*="col-"] { min-width: 0; }
 
+/* P1c-1：四页域空态紧凑（左对齐单行）—— 限定接入/路由/模型/状态页，
+ * 全局 .if-empty 与请求工作台保持原样（交接：别全局改变请求工作台） */
+#tab-connect .if-empty,
+#tab-routing .if-empty,
+#tab-models .if-empty,
+#tab-status .if-empty {
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+}
+
 /* P1c-1：引擎指标空态紧凑（模型页域）—— 空/休眠/不可用不渲染空 KPI 瓦片，
  * 以紧凑单行呈现（大留白空盒曾被读成渲染失败） */
 #monKpis .mon-kpi-empty {
@@ -526,6 +536,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
  * 安全性：所有 .if-card 均为所属 col 单元的唯一子元素；操作行恒为卡片最后子元素。 */
 .if-grid > [class*="col-"] > .if-card { height: 100%; }
 .if-card > .if-card-actions { margin-top: auto; }
+/* P1c-1：活跃模型卡「无活跃模型」空态不跟随邻卡等高拉伸（中部空洞）；
+   overview.js 空态分支给 #ovActiveCard 加 .ov-active-empty */
+.if-grid > [class*="col-"] > .if-card.ov-active-empty { height: auto; align-self: start; }
 
 .if-card-link {
   font-size: var(--fs-table);
@@ -1768,6 +1781,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .inf-card-grid { grid-template-columns: 1fr; }
   .if-grid { grid-template-columns: 1fr; }
   .cp-grid { grid-template-columns: 1fr; }
+  /* P1c-1：异常表 ≤720 消息列换行 —— 表体不横滚（time/severity/category 保持单行） */
+  #anomTable .anom-msgcell { max-width: 100%; }
+  #anomTable .anom-msg { white-space: normal; overflow-wrap: anywhere; }
   /* P1c-1：接入卡头窄屏纵排 —— 标题整行、说明次行（长说明不再把标题
      压成一字一行）；行内按钮随 .conn-row 折行获得独立空间 */
   #connStatusCard .if-card-hdr { flex-wrap: wrap; }

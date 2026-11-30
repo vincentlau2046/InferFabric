@@ -67,7 +67,11 @@ class TestFocusAndTablePin:
         assert "text-align: right" in rule
 
     def test_empty_state_pinned(self):
-        rule = _block(_css(), ".if-empty")
+        # P1c-1：四页域新增 .if-empty 紧凑覆盖（#tab-connect/#tab-routing/…），
+        # 全局基础规则保持居中 —— 钉精确锚定行首的全局 .if-empty 规则
+        m = re.search(r"(?m)^\.if-empty \{([^}]*)\}", _css())
+        assert m, "全局 .if-empty 规则缺失"
+        rule = m.group(1)
         assert "text-align: center" in rule and "var(--ink-3)" in rule
 
 

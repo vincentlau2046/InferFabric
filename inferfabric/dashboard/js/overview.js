@@ -148,6 +148,24 @@
       segVisible('trSegPwr', !!caps.power);
       segVisible('trSegTemp', !!caps.temperature);
       segVisible('trSegClock', !!caps.clock);
+      // P1c-1：rail 是固定 5 轨栅格，段 display:none 后空轨仍占位（露容器底色
+      // = 整行米色空块）。按可见段数收缩轨数；全段隐藏 → 整带隐藏（空壳诚实）。
+      var SEG_IDS = ['trSegMem', 'trSegUtil', 'trSegPwr', 'trSegTemp', 'trSegClock'];
+      var rail = $('telemetryRail');
+      var visibleSegs = 0;
+      SEG_IDS.forEach(function (sid) {
+        var seg = $(sid);
+        if (seg && seg.style.display !== 'none') visibleSegs++;
+      });
+      if (rail) {
+        if (visibleSegs > 0) {
+          rail.style.display = '';
+          rail.style.gridTemplateColumns =
+            'repeat(' + visibleSegs + ', minmax(0, 1fr))';
+        } else {
+          rail.style.display = 'none';
+        }
+      }
     }
 
     var utilPct = (util.pct == null) ? null : util.pct;
@@ -229,6 +247,7 @@
     var models = store.get('models');
     // 快照尚未到达：skeleton
     if (models === undefined) {
+      card.classList.remove('ov-active-empty');
       card.innerHTML =
         '<div class="if-card-hdr"><span class="status-dot"></span><span class="if-card-title muted">加载中…</span></div>' +
         '<div class="if-card-body" id="ovActiveBody"></div>';
@@ -241,6 +260,9 @@
     var sleep = store.get('sleep_states') || {};
 
     if (!active.length) {
+      // P1c-1：空态加 .ov-active-empty，卡片不再被邻卡（请求趋势）等高拉伸
+      // 出中部空洞（CSS 覆写 height:auto）
+      card.classList.add('ov-active-empty');
       card.innerHTML =
         '<div class="if-card-hdr">' +
           '<span class="status-dot"></span>' +
@@ -261,6 +283,7 @@
       var name = active[i];
       blocks += modelBlock(name, info[name], findModelDetail(name, models), sleep[name]);
     }
+    card.classList.remove('ov-active-empty');
     card.innerHTML =
       '<div class="if-card-body ov-active-list" id="ovActiveBody">' + blocks + '</div>';
   }

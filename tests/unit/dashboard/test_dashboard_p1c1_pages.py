@@ -110,3 +110,37 @@ class TestModelsPage:
         css = _css()
         assert re.search(r"#monKpis \.mon-kpi-empty\s*\{[^}]*padding", css), \
             "模型页域紧凑空态（不渲染空 KPI 瓦片）"
+
+
+class TestStatusPage:
+    OV_JS = DASH / "js" / "overview.js"
+
+    def test_rail_tracks_follow_visible_segments(self):
+        js = self.OV_JS.read_text(encoding="utf-8")
+        assert "visibleSegs" in js, "rail 轨数须按可见段计数"
+        assert "gridTemplateColumns" in js, "rail 须按可见段重写列模板"
+        assert "telemetryRail" in js, "全段隐藏时整带隐藏（空壳诚实）"
+
+    def test_active_card_empty_not_stretched(self):
+        js = self.OV_JS.read_text(encoding="utf-8")
+        assert "ov-active-empty" in js
+        css = _css()
+        assert re.search(r"\.ov-active-empty[^{]*\{[^}]*height:\s*auto", css), \
+            "空态卡不得被邻卡等高拉伸（中部空洞）"
+
+    def test_anomaly_table_narrow_wraps(self):
+        css = _css()
+        block = css[css.index("@media (max-width: 720px)"):]
+        assert "#anomTable" in block and "white-space: normal" in block, \
+            "≤720 异常表消息列换行（表体不横滚）"
+
+    def test_scoped_empty_compact(self):
+        css = _css()
+        m = re.search(r"#tab-connect \.if-empty[^{]*\{([^}]*)\}", css)
+        assert m, "缺四页域空态紧凑规则"
+        assert "text-align: left" in m.group(1)
+        for sel in ("#tab-routing .if-empty", "#tab-models .if-empty", "#tab-status .if-empty"):
+            assert sel in css, f"域失配：{sel}"
+        # 全局规则不动（请求工作台保持）
+        g = re.search(r"^\.if-empty\s*\{([^}]*)\}", css, re.M)
+        assert "text-align: center" in g.group(1), "全局 .if-empty 必须保持原样"
