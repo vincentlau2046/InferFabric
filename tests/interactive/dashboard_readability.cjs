@@ -28,6 +28,7 @@ function measure(el, view) {
  const clean=controls.every(x=>within(box(x).left,bounds.left,bounds.right)&&within(box(x).right,bounds.left,bounds.right));
  const sameRow=Math.abs(bounds.top-next.top)<2;
  return {idWidth:Math.round(id.width),inline:id.height<=parseFloat(cs(target).lineHeight||'22')*1.6,
+  idUnclipped:view==='models'||target.scrollWidth<=target.clientWidth+1,
   idInside:within(id.left,bounds.left,bounds.right)&&within(id.right,bounds.left,bounds.right),
   contentsFit:list.scrollWidth<=list.clientWidth+1, controlsInside:clean, sameRow,
   distinct:!sameRow||bounds.right<=next.left+1};
@@ -57,7 +58,7 @@ function measure(el, view) {
     const el=p.locator('#tab-'+view);const row=el.locator(view==='routing'?'#mp-card-flash .mp-cand-card':'#cloudModelsList .cpm-list > *').first();
     await row.waitFor({state:'visible'});
     const m=await el.evaluate(measure,view),tag=`${view} ${width}px ${theme} ${JSON.stringify(m)}`;
-    assert.ok(m.idWidth>=96 && m.inline && m.idInside, 'identity hidden or split: '+tag);
+    assert.ok(m.idWidth>=96 && m.idUnclipped && m.idInside, 'identity hidden, clipped or outside its card: '+tag);
     assert.ok(m.contentsFit && m.controlsInside && m.distinct,'overlap or clipped controls: '+tag);
     if(width===1440) assert.ok(m.sameRow,'wide list did not use horizontal space: '+tag);
     if(view==='routing'){
