@@ -150,13 +150,13 @@
     var segs = {trSegMem: 'memory', trSegUtil: 'utilization', trSegPwr: 'power',
       trSegTemp: 'temperature', trSegClock: 'clock'};
     var visibleSegs = 0;
+    // 可见性用设备快照采样（能力门控 + 是否有读数）；显示值沿用 store 的
+    // gpu_util（sys 优先、devSnap 兜底）——旧响应无 device 时值不得退成 —。
     var samples = {
       trSegMem: devSnap ? devSnap.memory_used_mb : null,
       trSegUtil: devSnap && devSnap.utilization_pct, trSegPwr: devSnap && devSnap.power_w,
       trSegTemp: devSnap && devSnap.temperature_c, trSegClock: devSnap && devSnap.clock_mhz,
     };
-    var util = {pct: samples.trSegUtil, power: samples.trSegPwr,
-      temp: samples.trSegTemp, clock: samples.trSegClock};
     Object.keys(segs).forEach(function (id) {
       var seg = $(id);
       if (!seg) return;
@@ -173,22 +173,30 @@
       }
     }
 
-    var utilPct = (util.pct == null) ? null : util.pct;
+    // 显示值：设备采样优先（真 0 保真），store gpu_util 兜底旧响应；
+    // 两者皆无 → null（不可用），绝不反推 0。
+    function pick(devValue, storeValue) {
+      return (devValue != null) ? devValue : storeValue;
+    }
+    var utilPct = pick(samples.trSegUtil, util.pct);
+    var utilPower = pick(samples.trSegPwr, util.power);
+    var utilTemp = pick(samples.trSegTemp, util.temp);
+    var utilClock = pick(samples.trSegClock, util.clock);
     var utilEl = $('trUtil');
     if (utilEl) utilEl.textContent = (utilPct == null) ? '—' : UI.fmtNum(Math.round(utilPct));
     setFill('trUtilFill', utilPct || 0);
 
     var pwr = $('trPwr');
-    if (pwr) pwr.textContent = (util.power == null) ? '—' : UI.fmtNum(Math.round(util.power));
+    if (pwr) pwr.textContent = (utilPower == null) ? '—' : UI.fmtNum(Math.round(utilPower));
     // 无额定上限数据 → 不填充量级条（no-scale 空态），数值仍正常显示
     setFill('trPwrFill', 0);
 
     var temp = $('trTemp');
-    if (temp) temp.textContent = (util.temp == null || util.temp === '') ? '—' : UI.fmtNum(Math.round(util.temp));
-    setFill('trTempFill', numPct(util.temp, 90));   // 90°C 通用热上限，非设备额定值
+    if (temp) temp.textContent = (utilTemp == null || utilTemp === '') ? '—' : UI.fmtNum(Math.round(utilTemp));
+    setFill('trTempFill', numPct(utilTemp, 90));    // 90°C 通用热上限，非设备额定值
 
     var clk = $('trClock');
-    if (clk) clk.textContent = fmtClock(util.clock);
+    if (clk) clk.textContent = fmtClock(utilClock);
     setFill('trClockFill', 0);                      // 无额定上限数据 → no-scale
   }
 

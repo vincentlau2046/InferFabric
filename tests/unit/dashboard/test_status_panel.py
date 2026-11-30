@@ -256,6 +256,8 @@ async function run() {
     rail: {
       vram: el('trVram').textContent,
       power: el('trPwr').textContent,
+      util: el('trUtil').textContent,
+      temp: el('trTemp').textContent,
       memLabel: memSeg.querySelector('.tr-label').textContent,
       memUnit: memSeg.querySelector('.tr-unit').textContent,
       fillWidth: el('trVramFill').style.width,
@@ -766,6 +768,20 @@ def test_rail_zero_power_is_visible(tmp_path):
     })
     assert out["rail"]["segPwr"] == ""
     assert out["rail"]["power"] == "0"
+
+
+def test_rail_legacy_util_values_survive_capability_gate(tmp_path):
+    """Legacy snapshots (no device envelope) keep reporting their utilization telemetry."""
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {
+            "gpu": {"used": 100, "total": 200, "pct": 50},
+            "gpu_util": {"pct": 42, "power": 96, "temp": 48, "clock": 2595},
+            "sync_meta": {"changed": True}}}],
+    })
+    r = out["rail"]
+    assert r["util"] == "42", r
+    assert r["power"] == "96", r
+    assert r["temp"] == "48", r
 
 
 def test_rail_initial_sync_without_device_snapshot_does_not_throw(tmp_path):
