@@ -397,6 +397,13 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .if-grid > [class*="col-"] { min-width: 0; }
 
+/* P1c-1：引擎指标空态紧凑（模型页域）—— 空/休眠/不可用不渲染空 KPI 瓦片，
+ * 以紧凑单行呈现（大留白空盒曾被读成渲染失败） */
+#monKpis .mon-kpi-empty {
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+}
+
 /* ── 行内布局工具（P1c-1）：与 .if-grid（12 列「页面级」栅格）语义分离 ——
  * 行内并排元素一律 flex + wrap；裸子元素落在 .if-grid 里会被 auto-placement
  * 塞进 1/12 窄轨（接入页行/设置页密码行实测三字一换行）。 */
@@ -409,6 +416,8 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .conn-row-label { display: flex; align-items: baseline; gap: 8px;
   flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }
 .conn-row-label b { flex: none; }
+/* 模型页「部署模型」细行（P1c-1）：文本左、按钮右 */
+.deploy-hint { margin-top: var(--sp-1); justify-content: space-between; }
 .if-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
 .if-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .col-12 { grid-column: span 12; }

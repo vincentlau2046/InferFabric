@@ -77,3 +77,36 @@ class TestRoutingPools:
         m = re.search(r"\.mp-beam\s*\{([^}]*)\}", css)
         assert m and "height: 2px" in m.group(1), "beam 降为 2px 细线"
         assert "55%" in css, "beam 渐变降饱和（accent 55% mix）"
+
+
+class TestModelsPage:
+    INF_JS = DASH / "js" / "inference.js"
+    MODELS_HTML = DASH / "fragments" / "models.html"
+    MON_JS = DASH / "js" / "monitor.js"
+
+    def test_engine_panel_header_dedupe(self):
+        js = self.INF_JS.read_text(encoding="utf-8")
+        assert 'class="inf-group-hdr"' not in js, \
+            "引擎面板不得再输出与 Tab（label+计数 badge）重复的组标题"
+        html = self.MODELS_HTML.read_text(encoding="utf-8")
+        assert 'class="inf-group-hdr"' in html, \
+            "云端静态头保留（携带模型总数，Tab 无此信息；对端 CSS 方案会误伤）"
+
+    def test_deploy_entry_is_thin_row(self):
+        html = self.MODELS_HTML.read_text(encoding="utf-8")
+        assert '<div class="if-row deploy-hint" id="infDeployCard">' in html, \
+            "部署入口须为细行（整卡右半空白）"
+        assert 'data-action="goto-deploy"' in html, "动作按钮保留（契约 id 不变）"
+        assert not re.search(r'class="if-card"\s+id="infDeployCard"', html), \
+            "不得再包整卡"
+        css = _css()
+        m = re.search(r"\.deploy-hint\s*\{([^}]*)\}", css)
+        assert m and "justify-content: space-between" in m.group(1), \
+            ".deploy-hint 文本左、按钮右"
+
+    def test_kpi_empty_compact(self):
+        js = self.MON_JS.read_text(encoding="utf-8")
+        assert "mon-kpi-empty" in js, "引擎指标空态须走紧凑标记"
+        css = _css()
+        assert re.search(r"#monKpis \.mon-kpi-empty\s*\{[^}]*padding", css), \
+            "模型页域紧凑空态（不渲染空 KPI 瓦片）"

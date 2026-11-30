@@ -44,21 +44,12 @@
       </section>
     </div>
 
-    <!-- 部署入口（E2：部署配置归配置·能力包，gwCard 已迁设置页 — 本页无重复操作位） -->
-    <div class="if-grid">
-      <div class="col-8">
-        <div class="if-card" id="infDeployCard">
-          <div class="if-card-hdr">
-            <span class="if-card-title">部署模型</span>
-          </div>
-          <div class="if-card-body">
-            <p class="muted">未找到目标模型？前往部署配置或拉取新模型。</p>
-          </div>
-          <div class="if-card-actions">
-            <button type="button" class="btn btn-sec btn-sm" data-action="goto-deploy">前往部署</button>
-          </div>
-        </div>
-      </div>
+    <!-- 部署入口（E2：部署配置归配置·能力包，gwCard 已迁设置页 — 本页无重复操作位）。
+         P1c-1：整卡（col-8 只装一句话+按钮，右半空、纵向占位大）→ 细行
+         .if-row.deploy-hint：文本左、按钮右；契约 id/action 保留。 -->
+    <div class="if-row deploy-hint" id="infDeployCard">
+      <p class="muted">未找到目标模型？前往部署配置或拉取新模型。</p>
+      <button type="button" class="btn btn-sec btn-sm" data-action="goto-deploy">前往部署</button>
     </div>
 
   </section>

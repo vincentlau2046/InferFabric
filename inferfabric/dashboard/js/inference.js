@@ -347,10 +347,8 @@
         'id="modelstab-panel-' + escAttr(e) + '" data-tab-id="' + escAttr(e) + '"' +
         ' aria-labelledby="modelstab-tab-' + escAttr(e) + '"' +
         (sel === e ? '' : ' hidden') + '>' +
-        '<div class="inf-group-hdr">' +
-          '<span class="inf-group-title">' + escHtml(engineLabel(e)) + '</span>' +
-          '<span class="badge">' + list.length + '</span>' +
-        '</div>' +
+        // P1c-1：面板内组标题删除 —— Tab（label+计数 badge）已承载同一信息；
+        // 云端静态头（#infCloudGroup）不在此处、保留（携带模型总数）
         '<div class="inf-card-grid">' + cards + '</div>' +
       '</section>';
     });
