@@ -426,8 +426,14 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .conn-row-label { display: flex; align-items: baseline; gap: 8px;
   flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }
 .conn-row-label b { flex: none; }
+.conn-row-label .if-field-hint, #connStatusCard .if-card-sub { overflow-wrap: anywhere; }
+#connStatusCard .if-card-hdr, #connModal .if-card-hdr { flex-wrap: wrap; }
+#connStatusCard .if-card-title, #connModal .if-card-title { flex: 0 1 auto; }
+#connStatusCard .if-card-sub, #connModal .if-card-sub { flex: 1 1 19em; }
+.if-row > input { min-width: 0; max-width: 100%; }
 /* 模型页「部署模型」细行（P1c-1）：文本左、按钮右 */
 .deploy-hint { margin-top: var(--sp-1); justify-content: space-between; }
+.deploy-hint > p { margin: 0; }
 .if-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
 .if-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .col-12 { grid-column: span 12; }
@@ -441,7 +447,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    每段同构：label / value / bar（bar 恒在，5 段都有量级条 → 视觉节奏一致）。 */
 .if-telemetry {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--visible-tracks, 5), minmax(0, 1fr));
   gap: 1px;
   background: var(--border);
   border: 1px solid var(--border);
@@ -1772,18 +1778,26 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 
 /* ── 响应式：窄屏折叠遥测带 ───────────────────────────────────── */
 @media (max-width: 720px) {
-  .if-telemetry { grid-template-columns: repeat(2, 1fr); }
+  .if-telemetry { grid-template-columns: repeat(min(2, var(--visible-tracks, 5)), minmax(0, 1fr)); }
+  .tr-value { white-space: normal; flex-wrap: wrap; overflow-wrap: anywhere; }
   .if-grid-2, .if-grid-3 { grid-template-columns: 1fr; }
   .if-sidebar { width: 56px; padding: var(--sp-1) 0; }
   .if-sidebar span { display: none; }
   .if-nav-item { justify-content: center; padding: 0; }
   .mon-chart { height: 200px; }
   .inf-card-grid { grid-template-columns: 1fr; }
-  .if-grid { grid-template-columns: 1fr; }
+  .if-grid { grid-template-columns: minmax(0, 1fr); }
+  .if-grid > [class*="col-"] { grid-column: 1 / -1; }
   .cp-grid { grid-template-columns: 1fr; }
-  /* P1c-1：异常表 ≤720 消息列换行 —— 表体不横滚（time/severity/category 保持单行） */
+  /* 四列异常表与状态摘要都允许消息、命名空间和时间在本列内断行。 */
+  #anomTable, .ov-anom { table-layout: fixed; }
+  #anomTable :is(td, th), .ov-anom :is(td, th) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   #anomTable .anom-msgcell { max-width: 100%; }
-  #anomTable .anom-msg { white-space: normal; overflow-wrap: anywhere; }
+  #anomTable .anom-sev { display: inline; }
+  .ov-anom td:last-child { min-width: 0; }
   /* P1c-1：接入卡头窄屏纵排 —— 标题整行、说明次行（长说明不再把标题
      压成一字一行）；行内按钮随 .conn-row 折行获得独立空间 */
   #connStatusCard .if-card-hdr { flex-wrap: wrap; }
@@ -1823,6 +1837,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .if-topbar { padding: 0 4px; gap: 4px; }
   .if-topbar-right { gap: 2px; }
   .if-mode { padding: 3px 6px; }
+  #anomTable th, #anomTable td, .ov-anom th, .ov-anom td { padding-inline: 4px; }
 }
 
 /* v6.0: 延迟趋势双卡 — 卡头双段控件间距（latwin + latq 同处控制条卡头） */
@@ -2262,7 +2277,12 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .mp-cands .mp-cand-card { min-width: 0; overflow: hidden; }
 .mp-cands .mp-cand-idline { flex-wrap: wrap; row-gap: var(--sp-1); }
 .mp-cands .mp-cand-main { flex-wrap: wrap; row-gap: var(--sp-1); }
-.mp-cands .mp-cand-target { flex: 1 1 16ch; display: block; }
+.mp-cands .mp-cand-target {
+  flex: 0 0 100%;
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mp-cands .mp-cand-kind,
 .mp-cands .mp-cand-pri,
 .mp-cands .mp-proto-badge,

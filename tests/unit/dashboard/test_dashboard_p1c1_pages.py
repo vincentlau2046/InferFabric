@@ -68,7 +68,7 @@ class TestRoutingPools:
         js = self.POOLS_JS.read_text(encoding="utf-8")
         assert "function candTargetHtml" in js
         assert "mp-cand-prov" in js and "mp-cand-name" in js
-        assert "candTargetHtml(c.target)" in js, "候选目标名走两段式渲染"
+        assert "candTargetHtml(c)" in js, "候选目标名走两段式渲染"
         css = _css()
         assert ".mp-cand-prov" in css and ".mp-cand-name" in css
 
@@ -118,7 +118,7 @@ class TestStatusPage:
     def test_rail_tracks_follow_visible_segments(self):
         js = self.OV_JS.read_text(encoding="utf-8")
         assert "visibleSegs" in js, "rail 轨数须按可见段计数"
-        assert "gridTemplateColumns" in js, "rail 须按可见段重写列模板"
+        assert "--visible-tracks" in js, "rail 列数由可见段驱动，窄屏仍可限制列数"
         assert "telemetryRail" in js, "全段隐藏时整带隐藏（空壳诚实）"
 
     def test_active_card_empty_not_stretched(self):

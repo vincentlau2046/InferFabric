@@ -20,7 +20,7 @@
 4. **候选两段式**：云目标 `provider/model` 拆 provider 段（弱化小字）+ 模型段（主行）；本地/无斜杠原样单段。纯展示拆分，esc 语义不变。
 5. **引擎指标紧凑态**：`#monKpis` 空/休眠/不可用三态在模型页卡内以紧凑单行呈现（页面域 CSS），不渲染空 KPI 瓦片。
 6. **遥测轨按可见段收缩**：renderRail 每次按 `display:none` 后的可见段数写 `grid-template-columns`；全段隐藏 → 整带隐藏（比空壳诚实）。
-7. **异常表窄屏**：≤720px 消息列 `white-space:normal` + `overflow-wrap:anywhere`（time/severity/category 保持单行），表体不横滚。
+7. **异常表窄屏**：≤720px 定表宽，时间/严重度/类别和消息均可按列宽换行；检查真实滚动容器。实测 195 CSS px 需减小单元格横向内边距，不通过隐藏溢出来制造合格结果。
 8. **空态紧凑（页面域限定）**：`#tab-connect / #tab-routing / #tab-models / #tab-status` 域内 `.if-empty` 紧凑左对齐；全局 `.if-empty` 与请求工作台不变。
 9. **行为保留**：池页签/链路树/行内事务/轮询保焦点（P1a/P1b 门禁回归）；路由语义、API、取数路径零变化。
 
@@ -84,8 +84,8 @@
    RED：对 pre-fix main（5662674）跑门禁 → 失败；修后 8/8 + 195 专项。
 2. 版本 7.12.32；README 行；STATUS 行；需求矩阵 P1c-1 ✅ 子条。Mac 全量 + 三门禁回归 + 新门禁。
 3. 整分支终审（fresh-context）→ Critical/Important 一轮修复。
-4. Linux 同 SHA 验收（B1 + 四门禁）→ 合并（不部署、不打 tag）→ STATUS 合并记录。
-5. 分支管理：本计划合并后删除本地参考分支 `fix/dashboard-polish-p2`（内容已收编）；远端已合并分支统一清理（逐支确认 merged 后删除）。
+4. 用户已授权集中集成：保留本段阶段提交（Mac 矩阵扩为四宽 × 双主题 × 100/200% 等效重排，另测全无能力；dashboard 583/0），与 P1c-2/P2 在同一 sandbox 完成后一起终审并走 Linux 同 SHA 验收。阶段间不改生产检出、不打 tag、不部署。
+5. 分支管理：确认实际收编并保留可恢复引用后再清理参考分支 `fix/dashboard-polish-p2`；仅删除确认无独有工作的已合并分支，不动其他检出。
 
 ## Review Focus
 

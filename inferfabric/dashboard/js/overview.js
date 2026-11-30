@@ -134,37 +134,23 @@
     }
     setFill('trVramFill', (used != null && total > 0) ? (used / total * 100) : 0);
 
-    // F5: device 信封在场 → 未声明能力的段不占位；旧响应不做能力
-    // 隐藏（无能力信息可依，保持既有行为）。
-    if (snapFed) {
-      function segVisible(id, capOk) {
-        var seg = $(id);
-        if (seg) seg.style.display = capOk ? '' : 'none';
-      }
-      // 7.12.20 (F-E): 内存段同受能力门控（telemetry 卡已门控，rail 保持一致；
-      // 未声明 memory 的后端不再出现「内存 —」占位）。
-      segVisible('trSegMem', !!caps.memory);
-      segVisible('trSegUtil', !!caps.utilization);
-      segVisible('trSegPwr', !!caps.power);
-      segVisible('trSegTemp', !!caps.temperature);
-      segVisible('trSegClock', !!caps.clock);
-      // P1c-1：rail 是固定 5 轨栅格，段 display:none 后空轨仍占位（露容器底色
-      // = 整行米色空块）。按可见段数收缩轨数；全段隐藏 → 整带隐藏（空壳诚实）。
-      var SEG_IDS = ['trSegMem', 'trSegUtil', 'trSegPwr', 'trSegTemp', 'trSegClock'];
-      var rail = $('telemetryRail');
-      var visibleSegs = 0;
-      SEG_IDS.forEach(function (sid) {
-        var seg = $(sid);
-        if (seg && seg.style.display !== 'none') visibleSegs++;
-      });
-      if (rail) {
-        if (visibleSegs > 0) {
-          rail.style.display = '';
-          rail.style.gridTemplateColumns =
-            'repeat(' + visibleSegs + ', minmax(0, 1fr))';
-        } else {
-          rail.style.display = 'none';
-        }
+    // F5: 没有 device 信封时沿用旧接口；收到新能力后按声明显隐。
+    // CSS 负责响应式列数，窄屏最多两列。零可用段时不显示空壳。
+    var segs = {trSegMem: 'memory', trSegUtil: 'utilization', trSegPwr: 'power',
+      trSegTemp: 'temperature', trSegClock: 'clock'};
+    var visibleSegs = 0;
+    Object.keys(segs).forEach(function (id) {
+      var seg = $(id);
+      if (!seg) return;
+      var show = !snapFed || !!caps[segs[id]];
+      seg.style.display = show ? '' : 'none';
+      if (show) visibleSegs++;
+    });
+    var rail = $('telemetryRail');
+    if (rail) {
+      rail.style.display = visibleSegs ? '' : 'none';
+      if (visibleSegs && rail.style.setProperty) {
+        rail.style.setProperty('--visible-tracks', String(visibleSegs));
       }
     }
 
