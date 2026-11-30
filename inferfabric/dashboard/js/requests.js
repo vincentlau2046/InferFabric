@@ -260,11 +260,14 @@
   function renderCount() {
     var el = $('reqCountLine');
     if (!el) return;
-    if (!_state) { el.innerHTML = ''; return; }
+    if (!_state) { el.innerHTML = ''; el.title = ''; return; }
     var html = '共 <b>' + fmtNum(_state.total) + '</b> 条 · ' +
       '<span class="bad">' + fmtNum(_state.failed) + '</span> 失败';
     if (_page >= 2) html += ' · <span title="翻页固定窗口上界，改筛选或回 Live 恢复滚动">固定窗口</span>';
     el.innerHTML = html;
+    // 终审 I4：窄屏计数省略号收缩 —— 完整计数经 title 可达
+    el.title = '共 ' + fmtNum(_state.total) + ' 条 · ' + fmtNum(_state.failed) + ' 失败'
+      + (_page >= 2 ? ' · 固定窗口' : '');
   }
 
   function totalPages() {
@@ -277,6 +280,19 @@
     if (info) info.textContent = '第 ' + _page + ' / ' + totalPages() + ' 页';
     if (prev) prev.disabled = _page <= 1;
     if (next) next.disabled = _page >= totalPages();
+  }
+
+  /* ── 窄屏有效列集（终审 I1）：≤720px 恒渲染优先级三列（时间/状态/模型，
+   * 需求矩阵「窄屏保留时间、模型、结果」）—— 用户宽屏只保留 secondary 列
+   * 时，CSS 隐藏不得造成全隐藏空表；宽屏仍以用户选列（_cols）为准。 */
+  var NARROW_COLS = ['time', 'status', 'model'];
+  function isNarrow() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+    } catch (e) { return false; }
+  }
+  function effectiveCols() {
+    return isNarrow() ? NARROW_COLS.slice() : _cols;
   }
 
   function statusCls(s) {
@@ -329,7 +345,7 @@
     return best;
   }
 
-  function detailHtml(l) {
+  function detailHtml(l, colsLen) {
     var parts = [];
     parts.push('req <span class="mono">' + escHtml(l.req_id || '—') + '</span>');
     // P1b：窄屏（≤720px）CSS 隐藏 tokens/dur/cache/agent 列 —— 详情行是这些
@@ -362,7 +378,7 @@
     } else {
       parts.push('异常关联 —');
     }
-    return '<tr class="req-detail"><td colspan="' + _cols.length + '">' +
+    return '<tr class="req-detail"><td colspan="' + (colsLen || _cols.length) + '">' +
            parts.join(' · ') + '</td></tr>';
   }
 
@@ -385,7 +401,22 @@
         }
       }
     } catch (e) { /* activeElement 不可用不阻断渲染 */ }
+    // 终审 I7：内部滚动器（.cp-table-wrap，单一滚动容器）的位置跨重建保持 ——
+    // innerHTML 重建换新节点，scrollLeft 归零会把中宽屏用户拽回第一列
+    var prevWrap = null, prevLeft = 0;
+    try {
+      if (typeof el.querySelector === 'function') {
+        prevWrap = el.querySelector('.cp-table-wrap');
+        prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
+      }
+    } catch (e4) { /* 滚动读取失败不阻断渲染 */ }
     _renderTableInner(el);
+    try {
+      if (prevWrap && prevLeft > 0 && typeof el.querySelector === 'function') {
+        var newWrap = el.querySelector('.cp-table-wrap');
+        if (newWrap) newWrap.scrollLeft = prevLeft;
+      }
+    } catch (e5) { /* 滚动恢复失败不阻断渲染 */ }
     if (refocus != null && typeof el.querySelectorAll === 'function') {
       var rows = el.querySelectorAll('tr[data-req-id]');
       for (var i = 0; i < rows.length; i++) {
@@ -414,7 +445,8 @@
       el.innerHTML = '<div class="if-empty">暂无请求记录 — 经代理发起请求后在此出现</div>';
       return;
     }
-    var head = _cols.map(function (c) {
+    var cols = effectiveCols();   // 终审 I1：窄屏恒为优先级三列
+    var head = cols.map(function (c) {
       return '<th data-col="' + c + '">' + escHtml(COL_LABELS[c]) + '</th>';
     }).join('');
     var body = '';
@@ -426,8 +458,8 @@
       // F2 键盘可达：行可聚焦 + aria-expanded 反映展开态（读屏/键盘用户可用）
       body += '<tr data-req-id="' + escHtml(rid) + '" class="' + cls.trim() +
         '" tabindex="0" aria-expanded="' + (_expanded[rid] ? 'true' : 'false') + '">' +
-        _cols.map(function (c) { return cellHtml(c, l); }).join('') + '</tr>';
-      if (_expanded[rid]) body += detailHtml(l);
+        cols.map(function (c) { return cellHtml(c, l); }).join('') + '</tr>';
+      if (_expanded[rid]) body += detailHtml(l, cols.length);
     }
     el.innerHTML =
       '<div class="cp-table-wrap">' +
@@ -608,6 +640,14 @@
       if (ev.key === ' ' && typeof ev.preventDefault === 'function') ev.preventDefault();
       window.ifRequests.expand(tr.getAttribute('data-req-id'));
     });
+
+    // 终审 I1：跨 720px 断点缩放 → 有效列集变化 → 重渲（零取数）
+    try {
+      var mq = window.matchMedia && window.matchMedia('(max-width: 720px)');
+      if (mq && typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', function () { renderTable(); });
+      }
+    } catch (e6) { /* matchMedia 不可用不阻断 */ }
   }
 
   /* ── 装载顺序：初始控件 → 深链参数（boot 不发布，自 hash 解析）→ 订阅回放 ── */

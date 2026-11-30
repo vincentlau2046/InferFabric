@@ -131,6 +131,8 @@ const document = {
 };
 const window = {
   addEventListener: (ev, fn) => { if (ev === 'hashchange') hashListener = fn; },
+  // 终审 I1：窄屏有效列集（matchMedia 桩；未设 = 宽屏语义）
+  matchMedia: input.narrow ? () => ({ matches: true, addEventListener: () => {} }) : undefined,
 };
 
 // ── 可编程 fetch：/api/request_log 走脚本队列，/api/anomalies 独立脚本，
@@ -827,3 +829,32 @@ class TestColumnPriorityP1b:
         })
         assert out["colsChecked"]["tokens"] is False
         assert "tokens" not in (out["cols"] or []), "选列持久化语义不变"
+
+
+# ── P1b 终审 I1：窄屏有效列集（render 层，非仅 CSS）─────────────────
+# 终审发现：用户宽屏只保留 secondary 列后缩到 390px，CSS 把所选列全隐藏
+# → 空表且行无可见可点区域。修复 = 窄屏（matchMedia ≤720）恒渲染优先级
+# 三列（时间/状态/模型 —— 需求矩阵「窄屏保留时间、模型、结果」）。
+
+class TestNarrowEffectiveColumns:
+    def test_narrow_renders_priority_columns_despite_secondary_only_selection(self, tmp_path):
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK], "narrow": True,
+            "storage": {"data": {"iff_req_cols": json.dumps(["tokens"])}},
+            "steps": [],
+        })
+        html = out["tableHTML"]
+        assert 'data-col="time"' in html
+        assert 'data-col="status"' in html
+        assert 'data-col="model"' in html
+        assert 'data-col="tokens"' not in html, "窄屏不得渲染 secondary 列（I1）"
+
+    def test_wide_still_uses_user_selection(self, tmp_path):
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK],
+            "storage": {"data": {"iff_req_cols": json.dumps(["tokens", "dur"])}},
+            "steps": [],
+        })
+        html = out["tableHTML"]
+        assert 'data-col="tokens"' in html and 'data-col="dur"' in html
+        assert 'data-col="time"' not in html, "宽屏用户选列语义不变"

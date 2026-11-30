@@ -252,6 +252,13 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
+/* P1b 终审 I5：同步时间在窄屏以省略号收缩（不是整列隐藏） */
+#syncMeta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .if-ver { color: var(--ink-3); font-size: var(--fs-table); }
 .if-sep {
   width: 1px; height: 18px;
@@ -944,6 +951,22 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   outline-offset: -2px;
 }
 
+/* P1b 终审 I4：请求卡头 —— 标题恒完整一行；计数可省略（title 保留全量）
+   与大计数/深页「固定窗口」争宽时只压计数不压标题 */
+#tab-requests .if-card-hdr .if-card-title {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+#reqCountLine {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+#reqLiveBtn { flex-shrink: 0; }
+
 /* ── 请求工作台（B2：requests.js）──────────────────────────────
  * 独立 req-* 类族（不复用 mon-seg-btn：monitor.js 对其有全站委托）。
  * P1b：筛选独立工具栏（移出卡头 —— 卡头只留标题/计数，标题不再被挤压）；
@@ -992,7 +1015,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .if-btn-ghost.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
 .if-btn-ghost:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 
-.req-cols-wrap { position: relative; display: inline-flex; }
+.req-cols-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
 .req-cols-menu {
   position: absolute;
   top: calc(100% + 4px);
@@ -1031,6 +1054,10 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   background: color-mix(in srgb, var(--surface-2) 60%, transparent);
   border-top: 1px dashed var(--border);
   padding: var(--sp-2);
+  /* 终审 I2：详情行是窄屏兜底 —— 覆盖 .if-table td 的 nowrap，长模型名/
+     错误信息换行而不产生横向滚动 */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .req-pager {
   display: flex;
@@ -1040,9 +1067,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   padding-top: var(--sp-2);
 }
 
-/* P1b：721–1100px 过渡带 —— 全列保留，容器内局部滚动（页面不横滚）；
-   模型/客户端截断收敛（完整值在详情行，键盘 Enter/点按展开可达）。 */
-#reqTable { overflow-x: auto; }
+/* P1b：721–1100px 过渡带 —— 全列保留，局部滚动收敛到既有单一滚动器
+   .cp-table-wrap（终审 I2/I7：不得再叠 #reqTable 一层，嵌套滚动器会让
+   Live 重建后恢复错位）；模型/客户端截断收敛（完整值在详情行可达）。 */
 .req-tbl .req-clip {
   display: inline-block;
   max-width: 220px;
@@ -1725,13 +1752,35 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .req-tbl [data-col="dur"],
   .req-tbl [data-col="cache"],
   .req-tbl [data-col="agent"] { display: none; }
-  /* P1b 顶栏收窄：次要信息让位（同步时间/版本号在状态页仍可读） */
-  #syncMeta, .if-ver { display: none; }
+  /* P1b 顶栏收窄（终审 I5 修订）：只隐藏版本号；同步时间保留为省略号形态 */
+  .if-ver { display: none; }
+  #syncMeta { max-width: 110px; }
+  /* P1b 终审 I3：工具栏两行内 —— select 限宽（长 option 不撑破）、搜索可缩、
+     客户端筛选收进（矩阵窄屏保留集 = 时间/模型/结果） */
+  .req-toolbar select { max-width: 96px; }
+  .req-toolbar #reqSearch { flex: 1 1 80px; min-width: 60px; }
+  #reqAgent { display: none; }
+  /* P1b 终审 I2：窄屏定表宽 —— auto 布局按 max-content（详情长文本）撑破容器，
+     fixed 布局把列与详情都约束在容器宽度内（详情正常换行） */
+  .req-tbl { table-layout: fixed; }
+  .req-tbl .req-clip { max-width: 100%; }
 }
 
 /* P1b 顶栏收窄（极窄）：brand 只留 logo，字标隐藏 */
 @media (max-width: 480px) {
   .if-brand-mark .if-brand-name { display: none; }
+  #syncMeta { max-width: 90px; }
+}
+
+/* P1b 终审 I6：≤360px（390@200% 缩放等效）—— 模式徽标只留状态点、
+   分隔符/同步时间隐去；顶栏控件保持可视可点 */
+@media (max-width: 360px) {
+  .if-mode .mode-txt { display: none; }
+  .if-sep { display: none; }
+  #syncMeta { display: none; }
+  .if-topbar { padding: 0 4px; gap: 4px; }
+  .if-topbar-right { gap: 2px; }
+  .if-mode { padding: 3px 6px; }
 }
 
 /* v6.0: 延迟趋势双卡 — 卡头双段控件间距（latwin + latq 同处控制条卡头） */

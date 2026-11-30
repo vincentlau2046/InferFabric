@@ -38,16 +38,18 @@ class TestToolbarSeparatedFromHeader:
         assert opens == between.count("</div>"), \
             "#reqToolbar 必须是 .if-card-hdr 的后继兄弟（独立工具栏行）"
 
-    def test_header_keeps_only_title_and_count(self):
+    def test_header_keeps_identity_and_display_actions(self):
+        """终审 I3/I4 修订：卡头 = 标题 + 计数（可省略）+ 列/Live 显示动作；
+        筛选控件（时间窗/状态/模型/客户端/搜索）在工具栏。"""
         html = FRAG.read_text(encoding="utf-8")
         hdr_start = html.index('<div class="if-card-hdr">')
-        # 卡头内只允许 span 级元素 → 首个 </div> 即卡头结束
         hdr_block = html[hdr_start:html.index("</div>", hdr_start)]
         assert 'if-card-title' in hdr_block, "卡头保留标题"
-        assert 'id="reqCountLine"' in hdr_block, "计数行与标题同一行（卡头内）"
-        for cid in ("reqWindowSeg", "reqStatus", "reqModel", "reqAgent",
-                    "reqSearch", "reqColsBtn", "reqLiveBtn"):
-            assert f'id="{cid}"' not in hdr_block, f"{cid} 不得留在卡头（挤压标题的根源）"
+        assert 'id="reqCountLine"' in hdr_block, "计数与标题同行"
+        assert 'id="reqColsBtn"' in hdr_block, "列菜单是显示动作（终审 I3）"
+        assert 'id="reqLiveBtn"' in hdr_block, "Live 是刷新动作（终审 I3）"
+        for cid in ("reqWindowSeg", "reqStatus", "reqModel", "reqAgent", "reqSearch"):
+            assert f'id="{cid}"' not in hdr_block, f"{cid} 是筛选控件，须在工具栏"
 
     def test_control_ids_unchanged(self):
         html = FRAG.read_text(encoding="utf-8")
@@ -71,10 +73,33 @@ class TestNarrowColumnCss:
             assert f'.req-tbl [data-col="{col}"]' not in seg[:200], \
                 f"{col} 列不得在窄屏隐藏"
 
-    def test_table_wrap_local_scroll(self):
+    def test_table_wrap_local_scroll_and_single_scroller(self):
+        """终审 I2/I7：单一滚动器 = 既有 .cp-table-wrap；#reqTable 不得再叠
+        一层 overflow-x（嵌套滚动器导致 Live 重建后外层 scrollLeft 归零）。"""
         css = CSS.read_text(encoding="utf-8")
-        assert re.search(r"#reqTable[^{]*\{[^}]*overflow-x:\s*auto", css), \
-            "#reqTable 需 overflow-x:auto（721–1100px 局部滚动护栏，页面不横滚）"
+        assert re.search(r"\.cp-table-wrap[^{]*\{[^}]*overflow-x:\s*auto", css), \
+            ".cp-table-wrap 需 overflow-x:auto（既有单滚动器）"
+        assert not re.search(r"#reqTable[^{]*\{[^}]*overflow-x", css), \
+            "#reqTable 不得自设 overflow-x（终审 I2/I7：收敛为单滚动器）"
+
+    def test_detail_row_wraps_at_narrow(self):
+        """终审 I2：详情行是窄屏兜底 —— 不得继承 .if-table td nowrap。"""
+        css = CSS.read_text(encoding="utf-8")
+        m = re.search(r"\.req-detail td[^{]*\{([^}]*)\}", css)
+        assert m, "缺 .req-detail td 规则"
+        body = m.group(1)
+        assert "white-space: normal" in body, "详情行必须可换行"
+        assert "overflow-wrap: anywhere" in body, "长模型名/错误信息须断行"
+
+    def test_toolbar_narrow_compact(self):
+        """终审 I3：≤720 工具栏两行内 —— select 限宽、搜索可缩、客户端筛选
+        收进（矩阵窄屏只留时间/模型/结果筛选）；卡头标题防挤压（I4）。"""
+        css = CSS.read_text(encoding="utf-8")
+        block = css[css.index("@media (max-width: 720px)"):]
+        assert "max-width: 96px" in block, "窄屏 select 须限宽（long option 不撑破）"
+        assert "#reqAgent" in block, "≤720 隐藏客户端筛选（窄屏保留集）"
+        assert "flex: 0 0 auto" in css, "标题须 flex:0 0 auto 防挤压（I4）"
+        assert "text-overflow: ellipsis" in css, "计数行省略保护（I4）"
 
     def test_identity_cells_ellipsis_capped(self):
         css = CSS.read_text(encoding="utf-8")
@@ -95,11 +120,25 @@ class TestTopbarNarrowShell:
             ".if-topbar 需要 min-width/overflow 护栏（子项再宽也不顶破页面）"
 
     def test_secondary_info_hidden_below_720(self):
+        """终审 I5/I6 修订：≤720 只隐藏版本号；#syncMeta 保留为省略号形态
+        （同步时间在健康态窄屏仍有入口）。"""
         css = CSS.read_text(encoding="utf-8")
         assert "@media (max-width: 720px)" in css, "缺 720px 断点"
         block = css[css.index("@media (max-width: 720px)"):]
-        assert "#syncMeta" in block and ".if-ver" in block, \
-            "≤720px 隐藏同步时间与版本号（顶栏收窄）"
+        assert ".if-ver" in block, "≤720px 隐藏版本号（顶栏收窄）"
+        assert re.search(r"#syncMeta\s*\{[^}]*text-overflow:\s*ellipsis", css), \
+            "#syncMeta 须省略号收缩（I5：不被整列隐藏）"
+        assert not re.search(r"#syncMeta[^{]*\{[^}]*display:\s*none", css.split("@media (max-width: 360px)")[0]), \
+            "≥361px 不得整体隐藏同步时间"
+
+    def test_ultra_narrow_compaction(self):
+        """终审 I6：≤360（390@200% 缩放等效）模式徽标 dot-only、分隔符与
+        同步时间隐去 —— 顶栏控件保持可视可点。"""
+        css = CSS.read_text(encoding="utf-8")
+        assert "@media (max-width: 360px)" in css, "缺 360px 断点"
+        block = css[css.index("@media (max-width: 360px)"):]
+        assert ".mode-txt" in block, "≤360px 模式徽标只留状态点"
+        assert ".if-sep" in block, "≤360px 隐藏分隔符"
 
     def test_brand_wordmark_hidden_below_480(self):
         css = CSS.read_text(encoding="utf-8")
