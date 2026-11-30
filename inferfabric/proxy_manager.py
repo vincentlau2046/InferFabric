@@ -455,10 +455,12 @@ class ProxyManager:
                 for model_id, model in self.cloud.cloud_models.items():
                     if "/" in model_id:
                         continue  # 跳过 provider-prefixed 键
-                    if model.price_input > 0 or model.price_output > 0:
+                    if (model.price_input > 0 or model.price_output > 0
+                            or model.price_cache_hit > 0):
                         prices[model_id] = CloudModelPrice(
                             price_input=model.price_input,
                             price_output=model.price_output,
+                            price_cache_hit=model.price_cache_hit,
                         )
                 # 回退：从 provider model_specs 补充（尚未注册为 CloudModel 的）
                 for _pname, pcfg in self.cloud._providers.items():
@@ -467,10 +469,12 @@ class ProxyManager:
                             continue
                         pi = spec.get("price_input", 0)
                         po = spec.get("price_output", 0)
-                        if pi > 0 or po > 0:
+                        pch = spec.get("price_cache_hit", 0)
+                        if pi > 0 or po > 0 or pch > 0:
                             prices[mid] = CloudModelPrice(
                                 price_input=float(pi),
                                 price_output=float(po),
+                                price_cache_hit=float(pch or 0),
                             )
         except Exception as e:
             log.warning("Failed to load price config: %s", e)

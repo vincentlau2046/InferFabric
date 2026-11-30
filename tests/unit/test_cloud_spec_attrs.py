@@ -136,7 +136,8 @@ def test_get_providers_backfills_saved_attrs_roundtrip():
     模拟属性浮窗完整回路：POST tag 语义写 spec（update_model_spec），
     GET providers 序列化必须透传同值 —— 缺键即「存得进、读不回」。"""
     saved = {"context_window": 128000, "max_output_tokens": 8192,
-             "price_input": 2.5, "price_output": 0.0, "supports_vision": True}
+             "price_input": 2.5, "price_output": 0.0, "supports_vision": True,
+             "price_cache_hit": 0.3}
     mgr = _mgr_with_spec({})
     mgr.update_model_spec("prov", "m1", dict(saved))
     specs = _providers_payload(mgr)["providers"][0]["model_specs"]

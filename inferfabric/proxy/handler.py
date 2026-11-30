@@ -3574,7 +3574,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     "include_pattern": cfg.include_pattern,
                     "enabled_models": list(cfg.enabled_models),
                     # model_specs: [{id, manual, supports_vision, supports_tools,
-                    #   context_window, max_output_tokens, price_input, price_output}]
+                    #   context_window, max_output_tokens, price_input,
+                    #   price_output, price_cache_hit}]
                     # — manual=true 表示空 spec 手填模型；能力标签三态透传
                     # （未声明 = None/null，显式 false = 排除约束 — 7.8.0
                     # cross-review I-1：bool() 塌缩会让前端无法区分两者）
@@ -3588,7 +3589,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                          "context_window": (spec or {}).get("context_window"),
                          "max_output_tokens": (spec or {}).get("max_output_tokens"),
                          "price_input": (spec or {}).get("price_input"),
-                         "price_output": (spec or {}).get("price_output")}
+                         "price_output": (spec or {}).get("price_output"),
+                         "price_cache_hit": (spec or {}).get("price_cache_hit")}
                         for mid, spec in cfg.model_specs.items()
                     ],
                     "candidates": [c.model_id for c in pm.cloud.get_candidates(name)],
@@ -3803,7 +3805,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                       f"{'/'.join(sorted(valid_actions))}"}, 400)
             return
         # 能力标签：bool；属性编辑：context_window/max_output_tokens 取 int、
-        # price_input/price_output 取数值（None/空 = 清除属性，update_model_spec 语义）。
+        # price_input/price_output/price_cache_hit 取数值
+        # （None/空 = 清除属性，update_model_spec 语义）。
         # tag 必须至少带一个可接受键（否则为空操作）。
         caps: dict = {}
         for key in ("supports_vision", "supports_tools"):
@@ -3823,7 +3826,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     return
                 else:
                     caps[key] = val
-        for key in ("price_input", "price_output"):
+        for key in ("price_input", "price_output", "price_cache_hit"):
             if key in data:
                 val = data[key]
                 if val is None or val == "":
