@@ -56,13 +56,14 @@ function ariaAudit(){
  for(const width of [1440,1024,768,390]) for(const theme of ['light','dark']) {
   const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
   try {
-   let reqs=0;const violations=[];
+   let reqs=0;let catReqs=0;const violations=[];
    await ctx.addInitScript(t=>{try{localStorage.setItem('iff_theme',t);}catch{}},theme);
    await ctx.route('**/*',async r=>{
     const u=new URL(r.request().url());
     if(u.origin!==origin){violations.push('unexpected origin');return r.abort();}
     if(r.request().method()!=='GET'){violations.push('unexpected write');return r.abort();}
     reqs++;
+    if(u.pathname==='/admin/model-pools/catalog')catReqs++;   // 目录预热专表（轮询不取 catalog）
     // 每请求现算：池删除场景靠 defsB 翻面（闭包内预求值会冻结旧 defs）
     const api=apiDefs();
     return u.pathname==='/'?r.fulfill({contentType:'text/html; charset=utf-8',body:html}):r.fulfill({json:api[u.pathname]||{}});
@@ -114,11 +115,29 @@ function ariaAudit(){
    await p.goto(origin+'/#/models');
    await p.locator('#cloudProvChips [data-tab-id="lab-b"]').waitFor({state:'visible'});
    assert.equal(await p.getAttribute('#cloudProvChips [data-tab-id="lab-b"]','aria-selected'),'true','provider chip persists: '+tag());
+   // ── 终审 M1：chips 键盘 roving（bind 复用 —— 无 handler 时 Home 不动 = RED）──
+   await p.locator('#cloudProvChips [data-tab-id="lab-b"]').focus();
+   await p.keyboard.press('ArrowRight');   // 末位不绕回
+   assert.equal(await p.getAttribute('#cloudProvChips [data-tab-id="lab-b"]','aria-selected'),'true','chip ArrowRight no-wrap: '+tag());
+   await p.keyboard.press('Home');
+   assert.equal(await p.getAttribute('#cloudProvChips [data-tab-id="lab-a"]','aria-selected'),'true','chip Home moves selection: '+tag());
+   assert.equal(await p.evaluate(()=>document.activeElement.getAttribute('data-tab-id')),'lab-a','chip focus follows roving: '+tag());
    // ── 路由页：默认 = 首个启用且有候选的池（max；flash 未配置位在前）──
    await p.evaluate(()=>window.ifRouter.navigate('routing'));
    await p.locator('#routingTabs').waitFor({state:'visible'});
    assert.equal(await p.getAttribute('#rpool-tab-max','aria-selected'),'true','default pool tab: '+tag());
    assert.equal(await p.locator('#mppanel-flash').isVisible(),false,'unconfigured pool panel hidden: '+tag());
+   // ── 终审 I3：路由页 tab 手势零取数（tab 手势不得触发目录预热 GET）。
+   //    catalog 专表计量（轮询/首渲染不取 catalog，免疫取数边界）；用键盘
+   //    roving 隔离手势 —— 指针 click 的移动路径会掠过面板其他元素，那些
+   //    mouseover 预热属 A2 设计内行为，不是 tab 手势取数 ──
+   await p.mouse.move(60, 400);   // 指针挪出 #mpPools（侧栏）—— 面板切换的
+   await p.waitForTimeout(300);   // 布局变化不在指针下产生合成 mouseover
+   const catBefore=catReqs;
+   await p.locator('#rpool-tab-flash').focus();
+   await p.keyboard.press('ArrowRight');
+   await p.waitForTimeout(150);
+   assert.equal(catReqs,catBefore,'routing tab gesture must not prefetch catalog: '+tag());
    // 未配置位带「未配置」badge（Tab 上，非卡内）
    assert.equal(await p.locator('#rpool-tab-flash .pg-tab-badge').textContent(),'未配置','unconfigured badge on tab: '+tag());
    // 选中 fast（追加池）落盘 → 服务端删池后刷新：回退默认（首个启用且有候选

@@ -217,7 +217,8 @@ function el(id) {
     setAttribute(k, v) { this.attrs[k] = String(v); },
     getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
     addEventListener(t, f) { (this._lis = this._lis || {})[t] = f; }, removeEventListener() {},
-    appendChild() {}, focus() {}, select() {}, scrollIntoView() {},
+    appendChild() {}, focus() { this.focusCount = (this.focusCount || 0) + 1; },
+    select() {}, scrollIntoView() {},
     closest() { return null; }, contains() { return true; },
     querySelector() { return null; }, querySelectorAll() { return []; },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
@@ -277,9 +278,31 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);   // cloud.js
                                 closest: () => chip } });
     clickOut = { fetchesDelta: fetchCalls.length - before };
   }
+  let kbOut = null;
+  if (input.keyboardProbe) {
+    // 终审 M1：chips 是 role=tablist —— 方向键必须移动选中（键盘可达性）
+    const host = els['cloudModelsList'];
+    assert.ok(host && host._lis && host._lis.keydown, 'cloudModelsList must handle chip keyboard');
+    const chipA = el('chipA'); chipA.attrs = { 'data-tab-id': 'lab-a', 'aria-selected': 'true', tabindex: '0' };
+    const chipB = el('chipB'); chipB.attrs = { 'data-tab-id': 'lab-b', 'aria-selected': 'false', tabindex: '-1' };
+    const grpA = el('grpA'); grpA.attrs = { 'data-provider-grp': 'lab-a' }; grpA.hidden = false;
+    const grpB = el('grpB'); grpB.attrs = { 'data-provider-grp': 'lab-b' }; grpB.hidden = true;
+    host.querySelectorAll = (sel) => {
+      if (sel === '[role="tab"]') return [chipA, chipB];
+      if (sel === '[data-provider-grp]') return [grpA, grpB];
+      return [];
+    };
+    const before = fetchCalls.length;
+    host._lis.keydown({ key: 'ArrowRight', target: chipA, preventDefault() {} });
+    for (let i = 0; i < 100; i++) await Promise.resolve();
+    kbOut = { fetchesDelta: fetchCalls.length - before,
+              focusB: chipB.focusCount,
+              ariaA: chipA.attrs['aria-selected'], ariaB: chipB.attrs['aria-selected'],
+              grpAHidden: grpA.hidden === true, grpBHidden: grpB.hidden === true };
+  }
   console.log(JSON.stringify({
     cloudHtml: els['cloudModelsList'] ? els['cloudModelsList'].innerHTML : '',
-    clickOut, storage,
+    clickOut, kbOut, storage,
   }));
 })().catch(e => { console.error(e); process.exitCode = 1; });
 """
@@ -308,12 +331,14 @@ def run_cloud_chips(tmp_path):
     harness = tmp_path / "cloud_chips_harness.js"
     harness.write_text(_CLOUD_HARNESS, encoding="utf-8")
 
-    def run(providers, models, storage_data=None, click_provider=None):
+    def run(providers, models, storage_data=None, click_provider=None,
+            keyboard_probe=False):
         proc = subprocess.run(
             [node, str(harness), str(CLOUD_JS), str(UI_JS)],
             input=json.dumps({"routes": _cloud_routes(providers, models),
                               "storageData": storage_data or {},
-                              "clickProvider": click_provider}),
+                              "clickProvider": click_provider,
+                              "keyboardProbe": keyboard_probe}),
             capture_output=True, text=True, timeout=30,
         )
         assert proc.returncode == 0, (
@@ -360,3 +385,16 @@ class TestCloudProviderChips:
             [], storage_data={"iff_cloud_provider": "lab-b"})
         html = out["cloudHtml"]
         assert 'aria-selected="true" tabindex="0" data-tab-id="lab-b"' in html
+
+    def test_chip_keyboard_arrow_switches_provider(self, run_cloud_chips):
+        """终审 M1：chips 是 tablist —— 方向键移动选中（roving tabindex 下
+        非选中 chip tabindex=-1，无方向键处理 = 键盘用户无法切厂商）。"""
+        out = run_cloud_chips(
+            [_provider("lab-a", ["m-1"]), _provider("lab-b", ["m-2"])],
+            [], keyboard_probe=True)
+        kb = out["kbOut"]
+        assert kb["fetchesDelta"] == 0, "键盘切厂商零取数"
+        assert out["storage"].get("iff_cloud_provider") == "lab-b"
+        assert kb["focusB"] == 1, "焦点跟随选中移动"
+        assert kb["ariaA"] == "false" and kb["ariaB"] == "true"
+        assert kb["grpAHidden"] is True and kb["grpBHidden"] is False

@@ -107,12 +107,46 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);   // model-po
     if (typeof fn !== 'function') throw new Error('unknown action: ' + act.fn);
     await fn.apply(window, act.args || []);
   }
+  let postClickOut = null;
+  if (input.postClick) {
+    const box = els['mpPools'];
+    const tab = { getAttribute: (k) => (k === 'data-tab-id' ? input.postClick : null),
+                  closest: () => null };
+    const before = fetchCalls.length;
+    for (const f of box._lis.click) f({ target: tab });
+    postClickOut = { fetchesDelta: fetchCalls.length - before };
+  }
+  for (const act of (input.postActions || [])) {
+    const fn = window[act.fn];
+    if (typeof fn !== 'function') throw new Error('unknown action: ' + act.fn);
+    await fn.apply(window, act.args || []);
+  }
+  let focusProbeOut = null;
+  if (input.focusProbe) {
+    // 终审 I3：tab 手势（点按/键盘 roving 的 focusin）不得触发目录预热
+    const box = els['mpPools'];
+    assert.ok(box && box._lis && box._lis.focusin && box._lis.focusin.length,
+              'mpPools must delegate focusin');
+    const tabTarget = { closest: (s) => (s === '[role="tab"]'
+                          ? { getAttribute: (k) => (k === 'data-tab-id' ? 'fast' : null) }
+                          : null),
+                        getAttribute: () => null };
+    const before = fetchCalls.length;
+    for (const f of box._lis.focusin) f({ target: tabTarget });
+    for (let i = 0; i < 200; i++) await Promise.resolve();
+    const afterTab = fetchCalls.length;
+    // 对照：面板内非 tab 目标的 focusin 仍预热目录（不得一刀切禁掉）
+    for (const f of box._lis.focusin) f({ target: { closest: () => null, getAttribute: () => null } });
+    for (let i = 0; i < 200; i++) await Promise.resolve();
+    focusProbeOut = { tabDelta: afterTab - before,
+                      panelDelta: fetchCalls.length - afterTab };
+  }
   if (input.rerender) await window.renderModelPools();
   console.log(JSON.stringify({
     html: els['mpPools'] ? els['mpPools'].innerHTML : '',
     cardsViewClass: els['mpCardsView'] ? els['mpCardsView'].className : '',
     treeViewClass: els['mpTreeView'] ? els['mpTreeView'].className : '',
-    clickOut, storage,
+    clickOut, postClickOut, focusProbeOut, storage,
   }));
 })().catch(e => { console.error(e); process.exitCode = 1; });
 """
@@ -160,13 +194,17 @@ def run_tabs(tmp_path):
     harness.write_text(_HARNESS, encoding="utf-8")
 
     def run(routes=None, storage_data=None, click_tab=None, actions=None,
-            rerender=False):
+            rerender=False, post_click=None, focus_probe=False,
+            post_actions=None):
         proc = subprocess.run(
             [node, str(harness), str(POOLS_JS), str(UI_JS)],
             input=json.dumps({"routes": routes or _ROUTES,
                               "storageData": storage_data or {},
                               "clickTab": click_tab,
                               "actions": actions or [],
+                              "postClick": post_click,
+                              "postActions": post_actions or [],
+                              "focusProbe": focus_probe,
                               "rerender": rerender}),
             capture_output=True, text=True, timeout=30,
         )
@@ -318,6 +356,44 @@ class TestInlineAnchorSwitch:
         assert "mp-inline-diff" in html, "行内会话已建立"
         assert " hidden" not in _panel_open(html, "alpha"), "锚点池自动切中"
         assert " hidden" in _panel_open(html, "fast")
+
+
+class TestAnchorThenSwitchBack:
+    def test_click_back_to_pre_anchor_pool_after_inline_rebuild(self, run_tabs):
+        """终审 I2：行内锚点重建后 bind 内部态必须 sync —— 否则点回原池首击失效。"""
+        defs = dict(_DEFS_FAST_ALPHA, raw=json.loads(json.dumps(_DEFS_FAST_ALPHA)))
+        routes = dict(_ROUTES)
+        # bodies 计时：初始 rev4 → 行内动作后拉到 rev5（真重建）→ 尾部 rerender
+        # 再拉 rev6（再重建，html 才反映 postClick 后的选中）
+        routes["/admin/model-pools"] = {"status": 200, "bodies": [
+            defs,
+            dict(_DEFS_FAST_ALPHA, revision=5, raw=json.loads(json.dumps(_DEFS_FAST_ALPHA))),
+            dict(_DEFS_FAST_ALPHA, revision=6, raw=json.loads(json.dumps(_DEFS_FAST_ALPHA))),
+        ]}
+        routes["/admin/model-pools/catalog"] = {"status": 200, "body": _CATALOG}
+        routes["/admin/model-pools/validate"] = {"status": 200,
+                                                 "body": {"valid": True, "issues": []}}
+        routes["/admin/model-pools/dry-run"] = {"status": 200, "body": {"ok": True}}
+        out = run_tabs(routes, click_tab="fast", rerender=True, post_click="fast",
+                       actions=[{"fn": "doMpInlineSelect",
+                                 "args": ["alpha", "l1", "local:qwen3-4b"]}],
+                       post_actions=[{"fn": "doMpInlineCancel", "args": []}])
+        html = out["html"]
+        assert out["storage"].get("iff_routing_pool") == "fast"
+        # 锚点重建把视图带到 alpha；用户点回 fast 必须立即生效
+        assert " hidden" not in _panel_open(html, "fast"), \
+            "锚点重建后点回原池首次点击必须生效（bind 态与 DOM 脱钩 = 首击丢弃）"
+        assert " hidden" in _panel_open(html, "alpha")
+
+
+class TestTabGestureNoFetch:
+    def test_focusin_on_tab_does_not_prime_catalog(self, run_tabs):
+        """终审 I3：切 Tab 手势零网络请求（读也不发）—— focusin 落在 tab 上
+        不得触发目录预热；面板内非 tab 目标仍预热（对照）。"""
+        out = run_tabs(focus_probe=True)
+        probe = out["focusProbeOut"]
+        assert probe["tabDelta"] == 0, "tab 上的 focusin 不得发目录 GET"
+        assert probe["panelDelta"] >= 1, "非 tab 目标仍预热（目录惰性预览契约不变）"
 
 
 class TestTreeView:

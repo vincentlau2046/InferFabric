@@ -296,6 +296,7 @@
   // P1a Task 3：路由池 Tab 选中态（模块级 — 跨重建保持；持久化 iff_routing_pool）
   var _poolSel = null;
   var _poolNames = [];
+  var _poolTabsApi = null;   // 终审 I2：bind 内部态在重建后 sync 用
 
   // 默认决胜：首个启用且有候选的池 → 否则首个存在池 → （全未配置）首角色位
   function poolDefaultSel(pools, order) {
@@ -1207,6 +1208,10 @@
           if (refocus && typeof refocus.focus === 'function') refocus.focus();
         } catch (e3) { /* 元素已消失则放弃 */ }
       }
+      // 终审 I2：cardsHtml 每次重建自行决出 sel（锚点/回退都改写 _poolSel），
+      // bind 内部 state.active 若不同步，`id === state.active` 早退会把
+      // 「点回原池」的首次点击静默丢弃 —— 对齐 inference.js 的 sync 做法
+      if (_poolTabsApi) _poolTabsApi.sync(_poolSel);
       startCountdown();
     } catch (e) {
       _lastSig = null;   // 评审 I5：异常页替换面板 → 失效签名
@@ -2097,15 +2102,22 @@
     box.addEventListener('change', onBoxChange);
     box.addEventListener('click', onBoxClick);
     // A2 目录惰性预热（Task 1 裁决）：鼠标掠过/键盘聚焦面板即拉取，
-    // 用户点开下拉前选项已就绪 — 普通渲染/轮询不产生目录请求
-    box.addEventListener('mouseover', function () { primeInline(); });
-    box.addEventListener('focusin', function () { primeInline(); });
+    // 用户点开下拉前选项已就绪 — 普通渲染/轮询不产生目录请求。
+    // 终审 I3：tab 手势排除 —— 点按/键盘 roving 都会聚焦 tab 按钮，
+    // focusin/mouseover 冒泡到 box，不得触发目录 GET（切 Tab 零网络请求）。
+    function primeGesture(ev) {
+      var t = ev && ev.target;
+      if (t && typeof t.closest === 'function' && t.closest('[role="tab"]')) return;
+      primeInline();
+    }
+    box.addEventListener('mouseover', primeGesture);
+    box.addEventListener('focusin', primeGesture);
     // P1a Task 3：路由池 Tab 交互。委托必须在稳定根（cardsHtml 每次重建
     // 重写 innerHTML，绑在 Tab 栏自身会随重建丢失）；applyRoot = box 只翻转
     // 本面板内 [role=tab]/[role=tabpanel]（视图切换按钮是 aria-pressed，不受
     // 影响）。切换零取数零重建（sig 不含 Tab 态）。
     if (window.UITabs) {
-      window.UITabs.bind(box, {
+      _poolTabsApi = window.UITabs.bind(box, {
         storageKey: 'iff_routing_pool',
         tabs: [],
         active: null,

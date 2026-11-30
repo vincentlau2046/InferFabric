@@ -1322,18 +1322,28 @@
         '</div>';
     });
     list.innerHTML = html;
+    // 终审 I2/M1：重建后对齐 bind 内部态（chips 的 aria 已按 _cloudProvSel
+    // 写好，只同步不落 DOM —— 否则锚点式回退后首击被去重早退丢弃）
+    if (_chipsApi) _chipsApi.sync(_cloudProvSel);
   }
 
   /* ── P1a：厂商 chips 交互（零取数页内切换） ──
-   * 委托在 #cloudModelsList：只认 _cloudProvNames 内的 data-tab-id ——
-   * 行内其它 data-tab-id 祖先（#infCloudGroup="cloud"）不误触。
+   * 终审 M1：chips 是 role=tablist —— 交互统一走 UITabs.bind（点击 + 方向键
+   * /Home/End roving + 焦点跟随），替代只认 click 的手写委托。
+   * bind 挂稳定根 #cloudModelsList（chips 每次重建重写 innerHTML）；filter
+   * 允许名单只认 _cloudProvNames 内的 data-tab-id —— 行内其它 data-tab-id
+   * 祖先（#infCloudGroup="cloud"）不误触。
    * 切换 = 写 iff_cloud_provider + 翻转 chips aria 与厂商卡 hidden，不 fetch。 */
-  function applyCloudProvSel(list, id) {
-    if (window.UITabs) window.UITabs.apply(list, id);
+  function swapProvGroups(list, id) {
     var grps = list.querySelectorAll('[data-provider-grp]');
     for (var i = 0; i < grps.length; i++) {
       grps[i].hidden = grps[i].getAttribute('data-provider-grp') !== id;
     }
+  }
+
+  function applyCloudProvSel(list, id) {
+    if (window.UITabs) window.UITabs.apply(list, id);
+    swapProvGroups(list, id);
   }
 
   // 引擎 Tab 的 apply 以 #tab-inference 为根，会把本行 chips 一并置为未选；
@@ -1343,18 +1353,20 @@
     if (list && _cloudProvSel) applyCloudProvSel(list, _cloudProvSel);
   };
 
+  var _chipsApi = null;
   (function registerCloudProvChips() {
     var list = $('cloudModelsList');
-    if (!list) return;
-    list.addEventListener('click', function (ev) {
-      var t = ev.target;
-      var chip = t && t.closest ? t.closest('[data-tab-id]') : null;
-      if (!chip || !list.contains(chip)) return;
-      var id = chip.getAttribute('data-tab-id');
-      if (!id || _cloudProvNames.indexOf(id) < 0 || id === _cloudProvSel) return;
-      _cloudProvSel = id;
-      if (window.UITabs) window.UITabs.write('iff_cloud_provider', id);
-      applyCloudProvSel(list, id);
+    if (!list || !window.UITabs) return;
+    _chipsApi = window.UITabs.bind(list, {
+      storageKey: 'iff_cloud_provider',
+      tabs: [],
+      active: null,
+      applyRoot: list,
+      filter: function (id) { return _cloudProvNames.indexOf(id) >= 0; },
+      onPick: function (id) {
+        _cloudProvSel = id;
+        swapProvGroups(list, id);
+      },
     });
   })();
 

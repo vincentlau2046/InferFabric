@@ -112,6 +112,37 @@ if (input.case === 'render') {
   clk({ target: { getAttribute: () => null } });  // 空白区：忽略
   out.picks = picks;
   out.aria = tabs.map(t => ({id: t.attrs['data-tab-id'], selected: t.attrs['aria-selected']}));
+} else if (input.case === 'bind_click_badge') {
+  // 终审 I1：tab 按钮内 badge span 是真实点击热区 —— 委托必须爬 DOM
+  const tabs = ['a', 'b'].map(id => fakeEl('button', { 'data-tab-id': id, role: 'tab' }));
+  const panels = ['a', 'b'].map(id => fakeEl('div', { role: 'tabpanel', 'data-tab-id': id }));
+  const c = fakeContainer(tabs, panels);
+  const picks = [];
+  T.bind(c, { storageKey: 'iff_t', tabs: [{id:'a'},{id:'b'}], active: 'a', onPick: id => picks.push(id) });
+  const clk = c._lis.click;
+  // badge 子元素：自身无 data-tab-id，closest 爬到所属 tab 按钮
+  const badge = { closest: (s) => (s === '[data-tab-id]' ? tabs[1] : null),
+                  getAttribute: () => null };
+  clk({ target: badge });
+  // 真空白区：closest 与 getAttribute 都落空 → 忽略
+  clk({ target: { closest: () => null, getAttribute: () => null } });
+  out.picks = picks;
+  out.aria = tabs.map(t => ({id: t.attrs['data-tab-id'], selected: t.attrs['aria-selected']}));
+} else if (input.case === 'bind_filter') {
+  // 终审 M1（chips bind 复用）：filter 允许名单 —— 外来 data-tab-id（如
+  // 祖先 #infCloudGroup="cloud"）不得触发选中
+  const tabs = ['a', 'b', 'c'].map(id => fakeEl('button', { 'data-tab-id': id, role: 'tab' }));
+  const panels = ['a', 'b', 'c'].map(id => fakeEl('div', { role: 'tabpanel', 'data-tab-id': id }));
+  const c = fakeContainer(tabs, panels);
+  const picks = [];
+  T.bind(c, { storageKey: 'iff_f', tabs: [{id:'a'},{id:'b'}], active: 'a',
+    filter: (id) => id === 'a' || id === 'b', onPick: id => picks.push(id) });
+  const clk = c._lis.click;
+  clk({ target: tabs[2] });   // 外来 id c：过滤
+  clk({ target: tabs[1] });   // 合法 b：选中
+  out.picks = picks;
+  out.wrote = storeCalls.set.filter(([k]) => k === 'iff_f');
+  out.aria = tabs.map(t => ({id: t.attrs['data-tab-id'], selected: t.attrs['aria-selected']}));
 } else if (input.case === 'apply_restore') {
   const tabs = ['a', 'b'].map(id => fakeEl('button', { 'data-tab-id': id, role: 'tab',
     'aria-selected': id === 'a' ? 'true' : 'false', tabindex: id === 'a' ? '0' : '-1' }));
@@ -222,6 +253,23 @@ class TestBindClick:
         assert out["picks"] == ["b"]
         aria = {t["id"]: t["selected"] for t in out["aria"]}
         assert aria == {"a": "false", "b": "true"}
+
+    def test_click_on_badge_child_targets_tab(self, run_tabs):
+        """终审 I1：点 badge span 不丢击 —— 委托爬 closest('[data-tab-id]')。"""
+        out = run_tabs("bind_click_badge")
+        assert out["picks"] == ["b"], "badge 子元素点击必须命中所属 tab"
+        aria = {t["id"]: t["selected"] for t in out["aria"]}
+        assert aria == {"a": "false", "b": "true"}
+
+
+class TestBindFilter:
+    def test_filter_blocks_foreign_tab_ids(self, run_tabs):
+        """终审 M1 基建：filter 允许名单挡外来 data-tab-id（chips 复用 bind 的前提）。"""
+        out = run_tabs("bind_filter")
+        assert out["picks"] == ["b"], "外来 id 必须被 filter 拦下"
+        assert out["wrote"] == [["iff_f", "b"]], "被过滤的 id 不落存储"
+        aria = {t["id"]: t["selected"] for t in out["aria"]}
+        assert aria == {"a": "false", "b": "true", "c": "false"}
 
 
 class TestApplyRestore:

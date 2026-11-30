@@ -201,6 +201,10 @@
       var state = { active: UITabs.resolve(opts.tabs, opts.active) };
       function setActive(id, focusIt) {
         if (!id || id === state.active) return;
+        // filter 允许名单（终审 M1）：容器内有外来 data-tab-id 祖先时
+        // （chips 委托在 #cloudModelsList，祖先 #infCloudGroup="cloud"），
+        // 只认调用方声明的 id 集
+        if (typeof opts.filter === 'function' && !opts.filter(id)) return;
         state.active = id;
         UITabs.apply(applyRoot, id);
         if (opts.storageKey) UITabs.write(opts.storageKey, id);
@@ -213,7 +217,13 @@
         if (typeof opts.onPick === 'function') opts.onPick(id);
       }
       container.addEventListener('click', function (ev) {
-        var id = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-tab-id');
+        // 终审 I1：tab 按钮内 badge span 是真实热区 —— 爬 closest 命中所属
+        // tab，不做 closest 的合成 target 回落 getAttribute（测试 harness 兼容）
+        var t = ev.target;
+        var from = (t && typeof t.closest === 'function')
+          ? t.closest('[data-tab-id]') : null;
+        var id = from ? from.getAttribute('data-tab-id')
+          : (t && t.getAttribute && t.getAttribute('data-tab-id'));
         if (id) setActive(id, false);
       });
       container.addEventListener('keydown', function (ev) {
