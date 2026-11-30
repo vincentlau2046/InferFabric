@@ -133,39 +133,70 @@
       }
     }
     setFill('trVramFill', (used != null && total > 0) ? (used / total * 100) : 0);
-
-    // F5: device 信封在场 → 未声明能力的段不占位；旧响应不做能力
-    // 隐藏（无能力信息可依，保持既有行为）。
-    if (snapFed) {
-      function segVisible(id, capOk) {
-        var seg = $(id);
-        if (seg) seg.style.display = capOk ? '' : 'none';
+    var budgetEl = $('trMemBudget');
+    if (budgetEl) {
+      var budget = snapFed ? devSnap.memory_budget_mb : null;
+      var showBudget = budget != null && total > 0 && budget >= 0;
+      budgetEl.hidden = !showBudget;
+      budgetEl.style.display = showBudget ? '' : 'none';
+      if (showBudget) {
+        budgetEl.style.left = Math.min(100, budget / total * 100) + '%';
+        budgetEl.title = '推理预算 ' + UI.fmtGB(budget) + ' GB（相对物理内存；非可用容量）';
       }
-      // 7.12.20 (F-E): 内存段同受能力门控（telemetry 卡已门控，rail 保持一致；
-      // 未声明 memory 的后端不再出现「内存 —」占位）。
-      segVisible('trSegMem', !!caps.memory);
-      segVisible('trSegUtil', !!caps.utilization);
-      segVisible('trSegPwr', !!caps.power);
-      segVisible('trSegTemp', !!caps.temperature);
-      segVisible('trSegClock', !!caps.clock);
     }
 
-    var utilPct = (util.pct == null) ? null : util.pct;
+    // F5: 没有 device 信封时沿用旧接口；收到新能力后按声明显隐。
+    // CSS 负责响应式列数，窄屏最多两列。零可用段时不显示空壳。
+    var segs = {trSegMem: 'memory', trSegUtil: 'utilization', trSegPwr: 'power',
+      trSegTemp: 'temperature', trSegClock: 'clock'};
+    var visibleSegs = 0;
+    // 可见性用设备快照采样（能力门控 + 是否有读数）；显示值沿用 store 的
+    // gpu_util（sys 优先、devSnap 兜底）——旧响应无 device 时值不得退成 —。
+    var samples = {
+      trSegMem: devSnap ? devSnap.memory_used_mb : null,
+      trSegUtil: devSnap && devSnap.utilization_pct, trSegPwr: devSnap && devSnap.power_w,
+      trSegTemp: devSnap && devSnap.temperature_c, trSegClock: devSnap && devSnap.clock_mhz,
+    };
+    Object.keys(segs).forEach(function (id) {
+      var seg = $(id);
+      if (!seg) return;
+      var value = samples[id];
+      var show = !snapFed || (!!caps[segs[id]] && value != null && value !== '' && isFinite(value));
+      seg.style.display = show ? '' : 'none';
+      if (show) visibleSegs++;
+    });
+    var rail = $('telemetryRail');
+    if (rail) {
+      rail.style.display = visibleSegs ? '' : 'none';
+      if (visibleSegs && rail.style.setProperty) {
+        rail.style.setProperty('--visible-tracks', String(visibleSegs));
+      }
+    }
+
+    // 显示值：设备采样优先（真 0 保真），store gpu_util 兜底旧响应；
+    // 两者皆无 → null（不可用），绝不反推 0。
+    function pick(devValue, storeValue) {
+      return (devValue != null) ? devValue : storeValue;
+    }
+    var utilPct = pick(samples.trSegUtil, util.pct);
+    var utilPower = pick(samples.trSegPwr, util.power);
+    var utilTemp = pick(samples.trSegTemp, util.temp);
+    var utilClock = pick(samples.trSegClock, util.clock);
     var utilEl = $('trUtil');
     if (utilEl) utilEl.textContent = (utilPct == null) ? '—' : UI.fmtNum(Math.round(utilPct));
     setFill('trUtilFill', utilPct || 0);
 
     var pwr = $('trPwr');
-    if (pwr) pwr.textContent = (util.power == null) ? '—' : UI.fmtNum(Math.round(util.power));
+    if (pwr) pwr.textContent = (utilPower == null) ? '—' : UI.fmtNum(Math.round(utilPower));
     // 无额定上限数据 → 不填充量级条（no-scale 空态），数值仍正常显示
     setFill('trPwrFill', 0);
 
     var temp = $('trTemp');
-    if (temp) temp.textContent = (util.temp == null || util.temp === '') ? '—' : UI.fmtNum(Math.round(util.temp));
-    setFill('trTempFill', numPct(util.temp, 90));   // 90°C 通用热上限，非设备额定值
+    if (temp) temp.textContent = (utilTemp == null || utilTemp === '') ? '—' : UI.fmtNum(Math.round(utilTemp));
+    setFill('trTempFill', numPct(utilTemp, 90));    // 90°C 通用热上限，非设备额定值
 
     var clk = $('trClock');
-    if (clk) clk.textContent = fmtClock(util.clock);
+    if (clk) clk.textContent = fmtClock(utilClock);
     setFill('trClockFill', 0);                      // 无额定上限数据 → no-scale
   }
 
@@ -229,6 +260,7 @@
     var models = store.get('models');
     // 快照尚未到达：skeleton
     if (models === undefined) {
+      card.classList.remove('ov-active-empty');
       card.innerHTML =
         '<div class="if-card-hdr"><span class="status-dot"></span><span class="if-card-title muted">加载中…</span></div>' +
         '<div class="if-card-body" id="ovActiveBody"></div>';
@@ -241,6 +273,9 @@
     var sleep = store.get('sleep_states') || {};
 
     if (!active.length) {
+      // P1c-1：空态加 .ov-active-empty，卡片不再被邻卡（请求趋势）等高拉伸
+      // 出中部空洞（CSS 覆写 height:auto）
+      card.classList.add('ov-active-empty');
       card.innerHTML =
         '<div class="if-card-hdr">' +
           '<span class="status-dot"></span>' +
@@ -261,6 +296,7 @@
       var name = active[i];
       blocks += modelBlock(name, info[name], findModelDetail(name, models), sleep[name]);
     }
+    card.classList.remove('ov-active-empty');
     card.innerHTML =
       '<div class="if-card-body ov-active-list" id="ovActiveBody">' + blocks + '</div>';
   }
@@ -448,13 +484,18 @@
 
     var dev = store.get('device');
     var snap = dev && dev.snapshot;
-    if (!dev || !snap || typeof snap !== 'object') {
-      body.innerHTML = '<p class="muted">设备遥测不可用（旧接口或资料未知）。' +
-        '连接与健康状态不受影响。</p>';
-      return;
-    }
     var caps = (dev && dev.capabilities) || store.get('capabilities') || {};
     var rows = '';
+    var hostLoad = (store.get('cpu') || {}).pct;
+    var loadVal = (hostLoad != null && isFinite(hostLoad) && hostLoad >= 0)
+      ? UI.fmtNum(hostLoad) + '%' : '<span class="muted">不可用</span>';
+    rows += teleRow('1 分钟负载（按核归一）', loadVal);
+    if (!dev || !snap || typeof snap !== 'object') {
+      body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + '</dl>' +
+        '<p class="muted">设备遥测不可用（旧接口或资料未知）。连接与健康状态不受影响。</p>';
+      return;
+    }
+    var deviceRows = '';
     if (caps.memory) {
       // memory_kind 决定标签；total 无效时只展示有证据的值，不画比例
       var kind = snap.memory_kind;
@@ -466,38 +507,39 @@
         : UI.fmtGB(used) + ((total != null && total > 0)
           ? ' / ' + UI.fmtGB(total) + ' <span class="muted">GB</span>'
           : ' <span class="muted">GB</span>');
-      rows += teleRow(memLabel, memVal);
+      deviceRows += teleRow(memLabel, memVal);
       // 推理预算单列：不是实时剩余量、物理总量或启动承诺
       var budget = snap.memory_budget_mb;
-      rows += teleRow('推理预算',
+      deviceRows += teleRow('推理预算',
         (budget == null) ? NA_HTML : UI.fmtGB(budget) + ' <span class="muted">GB</span>');
     }
     if (caps.pressure) {
       var pl = pressureLabel(snap.pressure_level);
-      rows += teleRow('内存压力', (pl == null) ? NA_HTML : pl);
+      deviceRows += teleRow('内存压力', (pl == null) ? NA_HTML : pl);
     }
     if (caps.utilization) {
       var u = snap.utilization_pct;
-      rows += teleRow('利用率', (u == null) ? NA_HTML : UI.fmtNum(Math.round(u)) + '%');
+      deviceRows += teleRow('利用率', (u == null) ? NA_HTML : UI.fmtNum(Math.round(u)) + '%');
     }
     if (caps.power) {
       var p = snap.power_w;
-      rows += teleRow('功耗', (p == null) ? NA_HTML : UI.fmtNum(Math.round(p)) + ' <span class="muted">W</span>');
+      deviceRows += teleRow('功耗', (p == null) ? NA_HTML : UI.fmtNum(Math.round(p)) + ' <span class="muted">W</span>');
     }
     if (caps.temperature) {
       var t = snap.temperature_c;
-      rows += teleRow('温度', (t == null) ? NA_HTML : UI.fmtNum(Math.round(t)) + ' <span class="muted">°C</span>');
+      deviceRows += teleRow('温度', (t == null) ? NA_HTML : UI.fmtNum(Math.round(t)) + ' <span class="muted">°C</span>');
     }
     if (caps.clock) {
       var c = snap.clock_mhz;
-      rows += teleRow('频率', (c == null) ? NA_HTML : UI.fmtNum(Math.round(c)) + ' <span class="muted">MHz</span>');
+      deviceRows += teleRow('频率', (c == null) ? NA_HTML : UI.fmtNum(Math.round(c)) + ' <span class="muted">MHz</span>');
     }
-    if (!rows) {
-      body.innerHTML = '<p class="muted">此设备后端未声明可采集的指标。' +
+    if (!deviceRows) {
+      body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + '</dl>' +
+        '<p class="muted">此设备后端未声明可采集的指标。' +
         '连接与健康状态不受影响。</p>';
       return;
     }
-    body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + '</dl>';
+    body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + deviceRows + '</dl>';
   }
 
   /* ── C2: 态势（契约 §C3）──

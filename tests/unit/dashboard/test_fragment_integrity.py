@@ -91,6 +91,24 @@ def test_legacy_delegation_roots_preserved():
     # 全局遥测带保留在壳层
     assert 'id="telemetryRail"' in html
 
+def test_status_task_order_and_maintenance_disclosure():
+    html = (DASH_DIR / 'fragments' / 'status.html').read_text(encoding='utf-8')
+    ids = ['ovActiveCard', 'ovTelemetry', 'ovSituation', 'ovAnomTop', 'sysOpsCard']
+    positions = [html.index(f'id="{id_}"') for id_ in ids]
+    assert positions == sorted(positions)
+    assert re.search(r'<details[^>]*id="sysOpsCard"[^>]*>\s*<summary', html)
+    for action in ('release', 'reconcile', 'reload', 'reset'):
+        assert f'data-action="{action}"' in html
+
+
+def test_connect_examples_have_copy_targets_not_credentials():
+    html = (DASH_DIR / 'fragments' / 'connect.html').read_text(encoding='utf-8')
+    assert 'id="connExamples"' in html
+    for endpoint in ('connOpenaiExample', 'connAnthropicExample'):
+        assert f'data-copy="{endpoint}"' in html
+        assert f'<code id="{endpoint}"' in html
+
+
 # ── E2-C①：嵌套 fragment 缺失降级提示可见（终审 deferred 收口） ──
 
 

@@ -581,6 +581,17 @@
       : '';
   }
 
+  // P1c-1：目标名两段式渲染 —— 云目标 'provider/model_id' 拆 provider 段
+  // （弱化小字）+ 模型段（主行）；本地目标 / 无斜杠 / 斜杠在首 → 原样单段。
+  // 纯展示拆分，esc 语义不变；完整值兜底仍是下方「完整目标」details。
+  function candTargetHtml(c) {
+    var t = String(c.target || '');
+    var slash = t.indexOf('/');
+    if (c.kind !== 'cloud' || slash <= 0 || slash === t.length - 1) return esc(t);
+    return '<span class="mp-cand-prov">' + esc(t.slice(0, slash + 1)) + '</span>'
+         + '<span class="mp-cand-name">' + esc(t.slice(slash + 1)) + '</span>';
+  }
+
   function candCard(pool, c, rt, idx, total, chosenIds) {
     var dot = candDotClass(rt);
     var ev = c.evidence || {};
@@ -605,7 +616,7 @@
       + '<span class="mp-dot ' + dot + '" id="mp-dot-'
       + esc(pool) + '-' + esc(c.id) + '"></span>'
       + '<span class="mp-cand-main">'
-      + '<span class="mono mp-cand-target">' + esc(c.target) + '</span>'
+      + '<span class="mono mp-cand-target">' + candTargetHtml(c) + '</span>'
       + '<span class="mp-cand-kind">'
       + esc(c.kind === 'local' ? '本地' : '云') + '</span>'
       + '<span class="mono mp-cand-pri">P' + esc(c.priority) + '</span>'

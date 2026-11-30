@@ -81,7 +81,7 @@
     var el = $('monKpis');
     if (!el) return;
     if (!data) {
-      el.innerHTML = '<div class="if-empty">引擎指标暂不可用</div>';
+      el.innerHTML = '<div class="if-empty mon-kpi-empty">引擎指标暂不可用</div>';
       return;
     }
     // 休眠模型或无指标数据（running_batch 存在 = 引擎存活，即便 0 也不算休眠）
@@ -89,7 +89,7 @@
         data.seq_length == null && data.throughput == null &&
         data.ttft_seconds == null && data.tpot_seconds == null &&
         data.running_batch == null) {
-      el.innerHTML = '<div class="if-empty">模型休眠中，无实时指标 — 到推理 TAB 唤醒</div>';
+      el.innerHTML = '<div class="if-empty mon-kpi-empty">模型休眠中，无实时指标 — 到推理 TAB 唤醒</div>';
       return;
     }
 
@@ -150,7 +150,7 @@
     if (!model) {
       _engineCache = null;
       _engineModel = null;
-      el.innerHTML = '<div class="if-empty">无活跃模型 — 到模型页启动一个</div>';
+      el.innerHTML = '<div class="if-empty mon-kpi-empty">无活跃模型</div>';
       return;
     }
 

@@ -18,6 +18,7 @@ import socket
 import logging
 import json
 import hashlib
+import math
 import ipaddress
 import http.server
 import socketserver
@@ -1994,7 +1995,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         once by the caller (TelemetryHub 15s cache) and projected. Device
         fields are None when unavailable (never 0).
         """
-        info = {"cpu_percent": 0, "cpu_cores": os.cpu_count() or 1,
+        info = {"cpu_percent": None, "cpu_cores": os.cpu_count() or 1,
                 "ram_total_gb": 0, "ram_used_gb": 0, "uptime_seconds": 0,
                 "gpu_util_pct": None, "gpu_clock_mhz": None,
                 "gpu_power_w": None, "gpu_temp_c": None}
@@ -2009,10 +2010,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             pass
         try:
             with open("/proc/loadavg") as f:
-                loadavg = f.read().split()[0]
-            info["cpu_percent"] = round(float(loadavg) / info["cpu_cores"] * 100, 1)
+                load = float(f.read().split()[0])
         except Exception:
-            pass
+            try:
+                load = float(os.getloadavg()[0])
+            except Exception:
+                load = None
+        if load is not None and math.isfinite(load) and load >= 0:
+            info["cpu_percent"] = round(load / info["cpu_cores"] * 100, 1)
         try:
             with open("/proc/uptime") as f:
                 info["uptime_seconds"] = int(float(f.read().split()[0]))

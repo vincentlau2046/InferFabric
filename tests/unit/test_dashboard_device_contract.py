@@ -41,9 +41,10 @@ def test_overview_handles_unified_and_null():
     src = _src("overview.js")
     assert "unified" in src                         # memory_kind-aware label
     assert "memory_kind" in src
-    # utilization/power render '—' when null, never 0
-    assert "util.pct == null" in src
-    assert "util.power == null" in src
+    # utilization/power render '—' when null, never 0（变量名随重构演进，
+    # 行为由 tests/unit/dashboard/test_status_panel.py 的 null/真 0 用例钉住）
+    assert "utilPct == null" in src
+    assert "utilPower == null" in src
 
 
 def test_overview_has_no_hardcoded_device_limits():

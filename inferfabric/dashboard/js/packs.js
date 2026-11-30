@@ -110,31 +110,33 @@
     }
     var rows = packs.map(function (p) {
       var failed = p.status === 'failed' || p.stage === 'failed';
-      var inProgress = !failed && p.status !== 'installed' && p.stage !== 'installed';
-      var badgeCls = failed ? 'badge crit' : (inProgress ? 'badge warn' : 'badge ok');
+      var installed = !failed && (p.status === 'installed' || p.stage === 'installed');
+      var phase = p.stage || p.status;
+      var inProgress = !failed && !installed && Object.prototype.hasOwnProperty.call(STAGE_LABELS, phase);
+      var badgeCls = failed ? 'badge crit' : (installed ? 'badge ok' : (inProgress ? 'badge warn' : 'badge'));
+      var displayStage = failed ? '失败' : (installed ? '已安装' : (inProgress ? '安装中 · ' : '') + stageLabel(phase));
       // issue #49：failed 行自解释 — 原因（人话，回退原文）+ 下一步动作；
       // 下载类失败给「重试」按钮（复用 install 动作，同一校验链）
       var errHtml = '';
       if (failed && p.error) {
-        errHtml = '<br><span class="if-field-hint">原因：' +
+        errHtml = '<p class="if-field-hint pk-error">原因：' +
           escHtml(p.message || p.error) +
-          (p.action ? '。下一步：' + escHtml(p.action) : '') + '</span>' +
+          (p.action ? '。下一步：' + escHtml(p.action) : '') + '</p>' +
           (p.kind === 'download'
-            ? ' <button type="button" class="btn btn-sec btn-sm" data-action="install"' +
+            ? '<button type="button" class="btn btn-sec btn-sm" data-action="install"' +
               ' data-pack="' + escHtml(p.pack_id) + '">' + UI.icon('download', 14) +
               '重试</button>'
             : '');
       }
-      var pathTxt = p.install_path ? ' <span class="mono if-field-hint">' +
-        escHtml(p.install_path) + '</span>' : '';
-      return '<tr><td class="mono">' + escHtml(p.pack_id) + '</td>' +
-        '<td>' + escHtml(p.pack_version || '—') + '</td>' +
-        '<td><span class="' + badgeCls + '">' + stageLabel(p.stage || p.status) + '</span>' +
-        errHtml + pathTxt + '</td></tr>';
+      var pathTxt = p.install_path ? ' <code class="mono if-field-hint">' +
+        escHtml(p.install_path) + '</code>' : '';
+      return '<li class="pk-status-item"><div class="if-row pk-status-head">' +
+        '<b class="mono">' + escHtml(p.pack_id) + '</b>' +
+        '<span class="' + badgeCls + '">' + displayStage + '</span></div>' +
+        '<p class="if-field-hint">版本 ' + escHtml(p.pack_version || '—') + pathTxt + '</p>' + errHtml + '</li>';
     }).join('');
     el.innerHTML = '<h3 class="if-card-title">装机状态</h3>' +
-      '<table class="if-table"><thead><tr><th>包</th><th>版本</th><th>阶段</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody></table>';
+      '<ul class="pk-status-list">' + rows + '</ul>';
   }
 
   /* ── 目录区 ── */

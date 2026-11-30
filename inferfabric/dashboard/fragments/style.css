@@ -396,6 +396,44 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   gap: var(--sp-2);
 }
 .if-grid > [class*="col-"] { min-width: 0; }
+
+/* P1c-1：四页域空态紧凑（左对齐单行）—— 限定接入/路由/模型/状态页，
+ * 全局 .if-empty 与请求工作台保持原样（交接：别全局改变请求工作台） */
+#tab-connect .if-empty,
+#tab-routing .if-empty,
+#tab-models .if-empty,
+#tab-status .if-empty {
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+}
+
+/* P1c-1：引擎指标空态紧凑（模型页域）—— 空/休眠/不可用不渲染空 KPI 瓦片，
+ * 以紧凑单行呈现（大留白空盒曾被读成渲染失败） */
+#monKpis .mon-kpi-empty {
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+}
+
+/* ── 行内布局工具（P1c-1）：与 .if-grid（12 列「页面级」栅格）语义分离 ——
+ * 行内并排元素一律 flex + wrap；裸子元素落在 .if-grid 里会被 auto-placement
+ * 塞进 1/12 窄轨（接入页行/设置页密码行实测三字一换行）。 */
+.if-row { display: flex; align-items: center; gap: var(--sp-1);
+  flex-wrap: wrap; min-width: 0; }
+/* 接入页客户端行：名称+状态居左（吸收宽度），操作居右；行间细分割线 */
+.conn-row { display: flex; align-items: center; gap: var(--sp-2);
+  flex-wrap: wrap; min-width: 0;
+  border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.conn-row-label { display: flex; align-items: baseline; gap: 8px;
+  flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }
+.conn-row-label b { flex: none; }
+.conn-row-label .if-field-hint, #connStatusCard .if-card-sub { overflow-wrap: anywhere; }
+#connStatusCard .if-card-hdr, #connModal .if-card-hdr { flex-wrap: wrap; }
+#connStatusCard .if-card-title, #connModal .if-card-title { flex: 0 1 auto; }
+#connStatusCard .if-card-sub, #connModal .if-card-sub { flex: 1 1 19em; }
+.if-row > input { min-width: 0; max-width: 100%; }
+/* 模型页「部署模型」细行（P1c-1）：文本左、按钮右 */
+.deploy-hint { margin-top: var(--sp-1); justify-content: space-between; }
+.deploy-hint > p { margin: 0; }
 .if-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
 .if-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .col-12 { grid-column: span 12; }
@@ -409,7 +447,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    每段同构：label / value / bar（bar 恒在，5 段都有量级条 → 视觉节奏一致）。 */
 .if-telemetry {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--visible-tracks, 5), minmax(0, 1fr));
   gap: 1px;
   background: var(--border);
   border: 1px solid var(--border);
@@ -445,6 +483,16 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   overflow: hidden;
+}
+.tr-memory-bar { position: relative; overflow: visible; }
+.tr-memory-bar .tr-fill { overflow: hidden; }
+.tr-budget {
+  position: absolute;
+  top: -2px;
+  height: 8px;
+  width: 2px;
+  background: var(--ink-2);
+  transform: translateX(-1px);
 }
 .tr-fill {
   height: 100%;
@@ -504,6 +552,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
  * 安全性：所有 .if-card 均为所属 col 单元的唯一子元素；操作行恒为卡片最后子元素。 */
 .if-grid > [class*="col-"] > .if-card { height: 100%; }
 .if-card > .if-card-actions { margin-top: auto; }
+/* P1c-1：活跃模型卡「无活跃模型」空态不跟随邻卡等高拉伸（中部空洞）；
+   overview.js 空态分支给 #ovActiveCard 加 .ov-active-empty */
+.if-grid > [class*="col-"] > .if-card.ov-active-empty { height: auto; align-self: start; }
 
 .if-card-link {
   font-size: var(--fs-table);
@@ -892,8 +943,28 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .ov-anom .badge svg { width: 12px; height: 12px; }
 
 /* 系统操作：按钮纵向堆叠（col 4 窄卡） */
-.sys-ops { gap: var(--sp-1); }
-.sys-ops .btn { width: 100%; justify-content: flex-start; }
+.status-maintenance { margin-block: var(--sp-2); color: var(--ink-2); }
+.status-maintenance summary { width: fit-content; padding: var(--sp-1); cursor: pointer; }
+.sys-ops { gap: var(--sp-1); padding: var(--sp-1); }
+#tab-status .if-card-hdr, #tab-settings .if-card-hdr, #tab-packs .if-card-hdr { flex-wrap: wrap; }
+#tab-status .if-card-title, #tab-settings .if-card-title, #tab-packs .if-card-title { flex: 0 1 auto; }
+#tab-settings .if-card-sub, #tab-packs .if-card-sub { overflow-wrap: anywhere; }
+.conn-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.conn-example b { grid-column: 1 / -1; }
+#connExampleStatus:empty { display: none; }
+.pk-status-list { list-style: none; padding: 0; margin: 0; }
+.pk-status-item { padding-block: var(--sp-1); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.pk-status-head { justify-content: space-between; }
+.pk-status-item p { margin: 3px 0; }
+.pk-status-item .badge { white-space: normal; }
 
 /* ── 监控 TAB（tab-monitor，纯遥测只读） ──────────────────────── */
 
@@ -1082,6 +1153,36 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .req-tbl .req-clip { max-width: 160px; }
   .req-tbl [data-col="agent"] .req-clip { max-width: 110px; }
 }
+
+/* 用量：同窗口的 KPI 合为一带，图下可直接读报告桶。 */
+#tab-usage .if-card-hdr { flex-wrap: wrap; }
+#tab-usage .if-card-title { flex: 0 0 auto; }
+#tab-usage .if-card-sub { overflow-wrap: anywhere; }
+.use-window { justify-content: space-between; }
+.use-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.use-seg-btn { border: 0; background: transparent; color: var(--ink-2); font-size: var(--fs-table); padding: 4px 10px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
+.use-seg-btn.on { background: var(--accent); color: var(--accent-ink); }
+.use-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--border);
+}
+.use-kpis > div { min-width: 0; padding: var(--sp-1) var(--sp-2); background: var(--surface); overflow-wrap: anywhere; }
+.use-kpis dt { font-size: var(--fs-table); color: var(--ink-2); }
+.use-kpis dd { margin: 0; }
+.use-kpi-val { font-size: var(--fs-lg); font-weight: 600; }
+.use-kpi-sub { font-size: var(--fs-table); font-weight: 400; color: var(--ink-3); }
+.use-kpi-val .use-kpi-sub { display: block; }
+.use-badge-warn { font-size: var(--fs-table); color: var(--warn); }
+#useTrendValues summary { color: var(--accent-strong); cursor: pointer; padding-block: var(--sp-1); }
+#useTrendValues caption { padding: var(--sp-1); text-align: start; }
+#useTrendRows th[scope="row"] { position: static; }
+.if-table td.use-model-identity { white-space: normal; overflow-wrap: anywhere; }
+.use-model-name { display: block; width: min(18em, 29vw); font-weight: 600; }
 
 /* KPI 六联网格：2 行 × 3 列（窄卡内不再挤溢出） */
 .mon-kpi-grid {
@@ -1449,50 +1550,41 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .cp-model-prov { color: var(--ink-3); font-size: 11px; margin-left: auto; }
 
-/* ── v6.1 模型策展面板（行下内联展开） ───────────────────────────
- * 主题：勾选 = 所有权（铜色），未启用 = 静音 ink-3。
- * 面板挂在 <tr class=cpm-tr><td colspan=6>，内部 .cpm 视为浮动卡片。 */
-.cpm-tr > td {
-  padding: 0 !important;
-  border-top: none;
-  background: var(--bg);
-}
+/* ── 配置页模型策展：独立于七列表格，先读身份，再看操作 ─────── */
+#cpModelPanel { min-width: 0; }
+#tab-cloud .if-card-hdr { flex-wrap: wrap; }
+#tab-cloud .if-card-title { flex: 0 0 auto; }
+#tab-cloud .if-card-sub { overflow-wrap: anywhere; }
+.cp-card-tools, .cp-form-actions { flex-wrap: wrap; }
+.cp-add-options > summary { padding: var(--sp-1); color: var(--accent-strong); cursor: pointer; }
+.cp-add-options > .if-card { margin-top: var(--sp-1); }
 .cpm {
-  margin: 0 var(--sp-2) var(--sp-2);
+  container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
 .cpm-hdr {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   padding: var(--sp-1) var(--sp-2);
   border-bottom: 1px solid var(--border);
 }
-.cpm-title { font-size: var(--fs-title); font-weight: 600; }
+.cpm-title { flex: 1 1 13em; font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; }
 .cpm-status {
-  margin-left: auto;
   font-size: var(--fs-table);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 .cpm-status b { color: var(--ink); }
-.cpm-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-}
-@media (max-width: 900px) {
-  .cpm-cols { grid-template-columns: 1fr; }
-}
-.cpm-sec {
-  padding: var(--sp-2);
-  min-width: 0;
-}
-.cpm-sec + .cpm-sec { border-left: 1px solid var(--border); }
-@media (max-width: 900px) {
-  .cpm-sec + .cpm-sec { border-left: none; border-top: 1px solid var(--border); }
+.cpm-cols { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cpm-sec { padding: var(--sp-2); min-width: 0; }
+.cpm-sec + .cpm-sec { border-top: 1px solid var(--border); }
+@container (min-width: 650px) {
+  .cpm-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cpm-sec + .cpm-sec { border-top: 0; border-left: 1px solid var(--border); }
 }
 .cpm-sec-hdr {
   font-size: var(--fs-table);
@@ -1525,6 +1617,39 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   white-space: nowrap;
 }
 .cpm-item:hover { background: var(--surface-2); }
+.cpm-sec-hdr { flex-wrap: wrap; }
+.cpm-sec-hdr .cpm-chips { display: flex; flex-wrap: wrap; margin: 0; }
+.cpm .cpm-list { grid-template-columns: minmax(0, 1fr); max-height: min(45vh, 26rem); }
+.cpm .cpm-item {
+  display: grid;
+  align-items: start;
+  max-width: none;
+  min-width: 0;
+  cursor: default;
+  white-space: normal;
+  border: 1px solid var(--border);
+}
+.cpm-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-1);
+  min-width: 0;
+  cursor: pointer;
+}
+.cpm-identity input { margin-top: .2em; }
+.cpm .cpm-id { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.cpm .cpm-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin-left: 0;
+}
+.cpm .cpm-alias-badge { max-width: 100%; overflow-wrap: anywhere; }
+.cpm .cpm-add { flex-wrap: wrap; }
+.cpm .cpm-add-input { min-width: min(120px, 100%); }
 /* #103：云端模型身份行 —— ID 独占名称行（可省略），池归属/协议证据收进
  * <details> 详情（键盘可达、读屏取完整值）。整张厂商卡全宽，两列模型
  * 各自拿到约半幅宽，不再出现「274px 的 ID 塞 124px 单元格」。 */
@@ -1737,15 +1862,30 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 
 /* ── 响应式：窄屏折叠遥测带 ───────────────────────────────────── */
 @media (max-width: 720px) {
-  .if-telemetry { grid-template-columns: repeat(2, 1fr); }
+  .if-telemetry { grid-template-columns: repeat(min(2, var(--visible-tracks, 5)), minmax(0, 1fr)); }
+  .tr-value { white-space: normal; flex-wrap: wrap; overflow-wrap: anywhere; }
   .if-grid-2, .if-grid-3 { grid-template-columns: 1fr; }
   .if-sidebar { width: 56px; padding: var(--sp-1) 0; }
   .if-sidebar span { display: none; }
   .if-nav-item { justify-content: center; padding: 0; }
   .mon-chart { height: 200px; }
   .inf-card-grid { grid-template-columns: 1fr; }
-  .if-grid { grid-template-columns: 1fr; }
+  .if-grid { grid-template-columns: minmax(0, 1fr); }
+  .if-grid > [class*="col-"] { grid-column: 1 / -1; }
   .cp-grid { grid-template-columns: 1fr; }
+  /* 四列异常表与状态摘要都允许消息、命名空间和时间在本列内断行。 */
+  #anomTable, .ov-anom { table-layout: fixed; }
+  #anomTable :is(td, th), .ov-anom :is(td, th) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #anomTable .anom-msgcell { max-width: 100%; }
+  #anomTable .anom-sev { display: inline; }
+  .ov-anom td:last-child { min-width: 0; }
+  /* P1c-1：接入卡头窄屏纵排 —— 标题整行、说明次行（长说明不再把标题
+     压成一字一行）；行内按钮随 .conn-row 折行获得独立空间 */
+  #connStatusCard .if-card-hdr { flex-wrap: wrap; }
+  #connStatusCard .if-card-hdr .if-card-sub { flex: 1 1 100%; }
   /* P1b 请求表窄屏列优先级：时间/状态/模型保留 + 展开入口；tokens/dur/cache/
      agent 隐藏，值在详情行兜底（纯 CSS 视口响应，不写用户选列） */
   .req-tbl [data-col="tokens"],
@@ -1781,6 +1921,8 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .if-topbar { padding: 0 4px; gap: 4px; }
   .if-topbar-right { gap: 2px; }
   .if-mode { padding: 3px 6px; }
+  #anomTable th, #anomTable td, .ov-anom th, .ov-anom td { padding-inline: 4px; }
+  #cpProvCard, .cpm-hdr, .cpm-sec { padding-inline: var(--sp-0); }
 }
 
 /* v6.0: 延迟趋势双卡 — 卡头双段控件间距（latwin + latq 同处控制条卡头） */
@@ -1889,7 +2031,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    钮 disabled（affordance）。面板 .mp-params = 头部『高级』展开的
    池参数区；.mp-add-row = 候选链下方的新增候选下拉行。 */
 .mp-cand-ops { display: flex; gap: 4px; align-items: center;
-  padding-left: calc(10px + var(--sp-1)); }
+  padding-left: calc(10px + var(--sp-1));   /* P1c-1：并排候选卡等高 → 操作行钉底（底边对齐） */
+  margin-top: auto;
+}
 .mp-cand-op {
   width: 24px; height: 22px; padding: 0; font-size: 12px; line-height: 1;
   flex: none;
@@ -1923,6 +2067,10 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    撑高（长名曾让同行候选行 +N 行 → 后续 ops 行漂移 376px，实测） */
 .mp-cand-target { font-size: var(--fs-table); min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
+/* P1c-1：目标名两段式 —— provider 段弱化小字、模型段主行；同等卡宽下
+   模型本体可读字符更多，截断兜底仍是「完整目标」details（>24 字符） */
+.mp-cand-prov { color: var(--ink-3); font-size: 11px; }
+.mp-cand-name { color: var(--ink); }
 .mp-cand-kind, .mp-cand-pri {
   font-size: 11px; color: var(--ink-2);
   flex: none; white-space: nowrap;
@@ -1983,11 +2131,12 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .mp-tl-probe_start { background: #64d2ff; }
 .mp-tl-probe_pass { background: #30d158; }
 .mp-tl-probe_fail { background: #ff453a; }
-/* C3 活体光带：池顶三态 — flow 流动/ idle 静默/ dark 不可路由虚线 */
-.mp-beam { height: 3px; border-radius: 2px; margin-bottom: var(--sp-2); }
+/* C3 活体光带：池顶三态 — flow 流动/ idle 静默/ dark 不可路由虚线。
+   P1c-1：2px 细线 + 渐变降饱和（accent 55% mix）—— 流光保持语义信号但不抢主体 */
+.mp-beam { height: 2px; border-radius: 1px; margin-bottom: var(--sp-2); }
 .mp-beam-flow {
   background: linear-gradient(90deg, transparent,
-              var(--accent), transparent);
+              color-mix(in srgb, var(--accent) 55%, transparent), transparent);
   background-size: 200% 100%;
   animation: mp-beam-flow 2.4s linear infinite;
 }
@@ -2175,13 +2324,11 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .mp-tree-state-fail { color: var(--crit); border-color: var(--crit); }
 .mp-tree-state-unconfigured { color: var(--ink-2); border-style: dashed; }
 
-/* 四组常驻配置卡：2×2 栅格，窄屏堆叠 */
+/* 池卡片容器（P1c-1）：单列全宽 —— 池页签一次只显示一个池，固定 2 列栅格
+   会让单池卡占左半列、右半永久空白（用户截图实证）；链路树/卡片两视图全宽 */
 .mp-cards {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: grid; grid-template-columns: 1fr;
   gap: var(--sp-2);
-}
-@media (max-width: 900px) {
-  .mp-cards { grid-template-columns: 1fr; }
 }
 .mp-role-desc { font-size: var(--fs-table); color: var(--ink-2); }
 /* 池卡头部：池名独占首行，操作组换行（2026-11-29 用户裁决：池名换行挤压） */
@@ -2215,7 +2362,12 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .mp-cands .mp-cand-card { min-width: 0; overflow: hidden; }
 .mp-cands .mp-cand-idline { flex-wrap: wrap; row-gap: var(--sp-1); }
 .mp-cands .mp-cand-main { flex-wrap: wrap; row-gap: var(--sp-1); }
-.mp-cands .mp-cand-target { flex: 1 1 16ch; display: block; }
+.mp-cands .mp-cand-target {
+  flex: 0 0 100%;
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mp-cands .mp-cand-kind,
 .mp-cands .mp-cand-pri,
 .mp-cands .mp-proto-badge,

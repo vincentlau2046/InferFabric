@@ -227,10 +227,14 @@ class StateStore {
           pct:   (gpuUsed != null && gpuTotal) ? (gpuUsed / gpuTotal * 100) : null,
         },
         gpu_util: {
-          pct:   (sys.gpu_util_pct != null ? sys.gpu_util_pct : null),
-          clock: (sys.gpu_clock_mhz != null ? sys.gpu_clock_mhz : null),
-          power: (sys.gpu_power_w != null ? sys.gpu_power_w : null),
-          temp:  (sys.gpu_temp_c != null ? sys.gpu_temp_c : null),
+          pct:   (sys.gpu_util_pct != null ? sys.gpu_util_pct
+                  : (devSnap.utilization_pct != null ? devSnap.utilization_pct : null)),
+          clock: (sys.gpu_clock_mhz != null ? sys.gpu_clock_mhz
+                  : (devSnap.clock_mhz != null ? devSnap.clock_mhz : null)),
+          power: (sys.gpu_power_w != null ? sys.gpu_power_w
+                  : (devSnap.power_w != null ? devSnap.power_w : null)),
+          temp:  (sys.gpu_temp_c != null ? sys.gpu_temp_c
+                  : (devSnap.temperature_c != null ? devSnap.temperature_c : null)),
         },
         mem: {
           used:  ramUsed,
@@ -238,7 +242,7 @@ class StateStore {
           pct:   (ramUsed / ramTotal * 100),
         },
         cpu: {
-          pct:    sys.cpu_percent || 0,
+          pct:    (sys.cpu_percent != null ? sys.cpu_percent : null),
           cores:  sys.cpu_cores || '—',
           uptime: sys.uptime_seconds || 0,
         },
