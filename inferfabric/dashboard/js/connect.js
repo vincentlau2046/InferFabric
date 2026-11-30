@@ -103,10 +103,11 @@
       actions = '<button type="button" class="btn btn-pri btn-sm" data-action="conn-apply"' +
         ' data-client="' + escHtml(c.client) + '">托管到本网关</button>';
     }
-    return '<div class="if-grid" style="align-items:center;justify-content:space-between;' +
-      'border-top:1px solid var(--if-border,#e5e5e5);padding-top:8px;margin-top:8px">' +
-      '<div><b>' + escHtml(CLIENT_LABEL[c.client] || c.client) + '</b>' +
-      '<span class="if-field-hint" style="margin-left:8px">' + escHtml(state) +
+    // P1c-1：行内布局用 .conn-row（flex）—— 此前 .if-grid（12 列页面栅格）
+    // 包裸 div，子元素各落 1/12 窄轨，文本三字一换行（截图实证）
+    return '<div class="conn-row">' +
+      '<div class="conn-row-label"><b>' + escHtml(CLIENT_LABEL[c.client] || c.client) + '</b>' +
+      '<span class="if-field-hint">' + escHtml(state) +
       ' · 指向：' + escHtml(target) + '</span></div>' +
       '<div>' + actions + '</div></div>';
   }
@@ -166,7 +167,7 @@
       '<span class="if-card-sub">点击确认才写入；写入前自动备份原配置</span></div>' +
       '<div class="if-card-body">' + keyRow +
       '<p class="if-field-hint" style="margin-top:8px">确认后需要重启客户端加载新配置。</p>' +
-      '<div class="if-grid" style="margin-top:10px">' +
+      '<div class="if-row" style="margin-top:10px">' +
       '<button type="button" class="btn ' + (isApply ? 'btn-pri' : 'btn-sec') +
       ' btn-sm" data-action="conn-confirm">确认' + (isApply ? '写入' : '回退') + '</button>' +
       '<button type="button" class="btn btn-sec btn-sm" data-action="conn-cancel">取消</button>' +

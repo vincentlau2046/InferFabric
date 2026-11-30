@@ -396,6 +396,19 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   gap: var(--sp-2);
 }
 .if-grid > [class*="col-"] { min-width: 0; }
+
+/* ── 行内布局工具（P1c-1）：与 .if-grid（12 列「页面级」栅格）语义分离 ——
+ * 行内并排元素一律 flex + wrap；裸子元素落在 .if-grid 里会被 auto-placement
+ * 塞进 1/12 窄轨（接入页行/设置页密码行实测三字一换行）。 */
+.if-row { display: flex; align-items: center; gap: var(--sp-1);
+  flex-wrap: wrap; min-width: 0; }
+/* 接入页客户端行：名称+状态居左（吸收宽度），操作居右；行间细分割线 */
+.conn-row { display: flex; align-items: center; gap: var(--sp-2);
+  flex-wrap: wrap; min-width: 0;
+  border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.conn-row-label { display: flex; align-items: baseline; gap: 8px;
+  flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }
+.conn-row-label b { flex: none; }
 .if-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
 .if-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .col-12 { grid-column: span 12; }
@@ -1746,6 +1759,10 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .inf-card-grid { grid-template-columns: 1fr; }
   .if-grid { grid-template-columns: 1fr; }
   .cp-grid { grid-template-columns: 1fr; }
+  /* P1c-1：接入卡头窄屏纵排 —— 标题整行、说明次行（长说明不再把标题
+     压成一字一行）；行内按钮随 .conn-row 折行获得独立空间 */
+  #connStatusCard .if-card-hdr { flex-wrap: wrap; }
+  #connStatusCard .if-card-hdr .if-card-sub { flex: 1 1 100%; }
   /* P1b 请求表窄屏列优先级：时间/状态/模型保留 + 展开入口；tokens/dur/cache/
      agent 隐藏，值在详情行兜底（纯 CSS 视口响应，不写用户选列） */
   .req-tbl [data-col="tokens"],

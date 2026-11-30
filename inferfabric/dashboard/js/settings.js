@@ -111,7 +111,7 @@
       html += '<p>密钥存储尚未初始化。开启鉴权将初始化密钥库并生成首个 API key'
            +  '（明文仅回显一次）。开启后所有客户端请求需携带 API key，未携带将 401。</p>'
            +  '<span class="badge warn">实际鉴权：未生效</span>'
-           +  '<div class="if-grid" style="margin-top:12px">'
+           +  '<div class="if-row" style="margin-top:12px">'
            +  '<button type="button" class="btn btn-pri btn-sm" data-action="st-enable">开启鉴权</button></div>';
     } else {
       var policyBadge = s.policy === 'all'
@@ -140,7 +140,7 @@
       if (s.policy !== 'off') {
         buttons += '<button type="button" class="btn btn-sec btn-sm" data-action="st-disable">关闭新策略</button>';
       }
-      html += '<div class="if-grid" style="margin-top:12px">' + buttons + '</div>';
+      html += '<div class="if-row" style="margin-top:12px">' + buttons + '</div>';
       if (s.policy !== 'all') {
         html += '<p class="if-field-hint">开启后所有客户端请求需携带 API key（未携带将 401）。'
              +  (s.key_count === 0 ? '当前没有有效 key — 请先在「鉴权」页创建替换 key。' : '')
@@ -168,23 +168,23 @@
     if (!_status.password_set) {
       html += '<p class="if-field-hint">本机设置无需任何凭证（issue #47 零门槛）。'
            +  '忘记密码可在网关本机运行 "iff keys set-password"（保留全部 API key）。</p>'
-           +  '<div class="if-grid" style="margin-top:8px">'
+           +  '<div class="if-row" style="margin-top:8px">'
            +  '<input type="password" class="if-input" id="stNewPw" placeholder="新密码（至少 12 字符）"'
-           +  ' autocomplete="new-password" style="max-width:320px">'
+           +  ' autocomplete="new-password" style="max-width:320px;flex:1 1 200px">'
            +  '<input type="password" class="if-input" id="stNewPw2" placeholder="再输入一次"'
-           +  ' autocomplete="new-password" style="max-width:320px">'
+           +  ' autocomplete="new-password" style="max-width:320px;flex:1 1 200px">'
            +  '<button type="button" class="btn btn-pri btn-sm" data-action="st-set-pw">设置密码</button></div>';
     } else {
       html += '<p class="if-field-hint">修改需控制台会话 — 提交时先用当前密码换取会话，再携 CSRF 提交。'
            +  '忘记密码：网关本机运行 "iff keys set-password"（保留全部 API key）。</p>'
-           +  '<div class="if-grid" style="margin-top:8px">'
+           +  '<div class="if-row" style="margin-top:8px">'
            +  '<input type="password" class="if-input" id="pwCurrent" placeholder="当前密码"'
            +  ' autocomplete="current-password" style="max-width:320px"></div>'
-           +  '<div class="if-grid" style="margin-top:8px">'
+           +  '<div class="if-row" style="margin-top:8px">'
            +  '<input type="password" class="if-input" id="pwNew" placeholder="新密码（至少 12 字符）"'
-           +  ' autocomplete="new-password" style="max-width:320px">'
+           +  ' autocomplete="new-password" style="max-width:320px;flex:1 1 200px">'
            +  '<input type="password" class="if-input" id="pwNew2" placeholder="再输入一次"'
-           +  ' autocomplete="new-password" style="max-width:320px">'
+           +  ' autocomplete="new-password" style="max-width:320px;flex:1 1 200px">'
            +  '<button type="button" class="btn btn-pri btn-sm" data-action="st-pw-change">修改密码</button></div>';
     }
     el.innerHTML = html;
