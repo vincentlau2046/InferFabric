@@ -65,7 +65,7 @@
 **Interfaces:**
 - Consumes: Task 1 的 `UITabs.*`；`store.get('models')` 行含 `mode`/`type`；`store.isGroupActive('tab-inference')`。
 - Produces: `#modelsTabs`（引擎 tab id = type 原值或 `other`；`cloud`）；引擎 tab 面板内仍用现有 `.inf-card-grid` 承载该引擎全部模型卡（排序：运行中 → 休眠 → 停止 → 其余；角色以既有 badge 显示）；云端 tab 面板 = 现有 `#cloudModelsList`（其内厂商 chips 行 `#cloudProvChips`，单厂商隐藏；选中厂商控制 `.cp-cloud-grp` 显隐，写入 `iff_cloud_provider`）。
-- 默认选中：有运行/休眠模型的引擎 → 该引擎；否则第一个存在引擎；再否则 `cloud`（若有厂商）。Tab 切换不写 `store`，不触发渲染器取数。
+- 默认选中（开工回执裁决 1）：候选 = 固定引擎序 `ninfer → vllm → sglang → llama_cpp → ollama → comfyui → tts → asr`（未知引擎按字母序排在后）中**第一个含运行/休眠模型的引擎**；无运行/休眠 → 第一个存在引擎；再否则 `cloud`（若有厂商）。多引擎同时活跃时按此序取首个，无歧义。Tab 切换不写 `store`，不触发渲染器取数。
 
 - [ ] **Step 1:** vm harness 失败用例：Tab 按引擎分组且含 cloud；未知 type → other；默认选运行中引擎；选中持久化读回；分类消失回退；厂商 chips 单厂商隐藏；Tab 切换零 fetch。
 - [ ] **Step 2:** RED 确认。
@@ -98,8 +98,8 @@
 **Interfaces:** 与 `dashboard_readability.cjs` 相同（env：IFF_PLAYWRIGHT_MODULE/IFF_CHROMIUM_BIN/IFF_CHROMIUM_ARGS/PYTHON；零外网零写）。
 
 - [ ] **Step 1:** 修前先跑（对无 Tab 的合并树）确认 RED。
-- [ ] **Step 2:** 门禁项：模型页默认选中运行中引擎；键盘 ArrowRight/Home 切 Tab 且 focus 跟随；选中持久化跨刷新（重载页面读回）；池增删后回退；切 Tab 期间 `fetch` 计数不变（零取数）且 POST=0；轮询重建后选中态/焦点保持；aria 属性链路（tab↔panel idref、唯一 aria-selected）；390px 下 Tab 行可横滚且面板不横滚。
-- [ ] **Step 3:** 8 组合（4 视口 × 双主题）PASS。
+- [ ] **Step 2:** 门禁项（开工回执裁决 2：每组合新建 browser context——隔离 localStorage；持久化断言分两步：先验默认选中，再验跨刷新读回）：模型页默认选中运行中引擎；键盘 ArrowRight/Home 切 Tab 且 focus 跟随；选中持久化跨刷新；池增删后回退；切 Tab 期间 `fetch` 计数不变（零取数）且 POST=0；轮询重建后选中态/焦点保持；aria 属性链路（tab↔panel idref、唯一 aria-selected）；390px 下 Tab 行可横滚且面板不横滚。
+- [ ] **Step 3:** 8 组合（4 视口 × 双主题）PASS。RED 证据由 Mac 端在修复前合并树跑一次并附日志（开工回执裁决 3：Linux 只对 ready SHA 做 GREEN + 基线对账）。
 - [ ] **Step 4: 提交** `test(dashboard): 页内 Tab 浏览器门禁（P1a）`。
 
 ### Task 5: 版本/文档/门禁收尾
