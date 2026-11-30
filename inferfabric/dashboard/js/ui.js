@@ -192,11 +192,13 @@
       }
     },
     bind: function (container, opts) {
+      // applyRoot：面板在容器外时的应用根（如 tabsWrap 在上、panels 在下）
+      var applyRoot = opts.applyRoot || container;
       var state = { active: UITabs.resolve(opts.tabs, opts.active) };
       function setActive(id, focusIt) {
         if (!id || id === state.active) return;
         state.active = id;
-        UITabs.apply(container, id);
+        UITabs.apply(applyRoot, id);
         if (opts.storageKey) UITabs.write(opts.storageKey, id);
         if (focusIt) {
           var tabs = container.querySelectorAll('[role="tab"]');
@@ -228,7 +230,12 @@
         if (ev.preventDefault) ev.preventDefault();
         if (next !== cur) setActive(order[next], true);
       });
-      return { active: function () { return state.active; }, set: setActive };
+      return {
+        active: function () { return state.active; },
+        set: setActive,
+        // sync：重建后对齐内部状态（DOM 已由渲染方写好，只同步不落 DOM）
+        sync: function (id) { if (id) state.active = id; },
+      };
     },
   };
   window.UITabs = UITabs;

@@ -22,51 +22,27 @@
 
   <section id="tab-inference">
 
-    <!-- 独占模型组 -->
-    <section class="inf-group" id="infExclGroup">
-      <div class="inf-group-hdr">
-        <span class="inf-group-title">独占模型</span>
-        <span class="badge" id="infExclCount">0</span>
-      </div>
-      <div class="inf-card-grid" id="infExclList">
-        <div class="skeleton"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
-      </div>
-    </section>
+    <!-- P1a：引擎/厂商页内 Tab（inference.js 渲染进 #modelsTabsWrap；
+         引擎面板动态渲染进 #modelsEngPanels，云端组为静态「云端」面板）。
+         角色（独占/共享/空闲）信息保留在模型卡（模式槽 + badge），不再纵向分组。 -->
+    <div id="modelsTabsWrap"></div>
+    <div id="modelsPanels">
+      <div id="modelsEngPanels"></div>
 
-    <!-- 共享模型组 -->
-    <section class="inf-group" id="infShrdGroup">
-      <div class="inf-group-hdr">
-        <span class="inf-group-title">共享模型</span>
-        <span class="badge" id="infShrdCount">0</span>
-      </div>
-      <div class="inf-card-grid" id="infShrdList">
-        <div class="skeleton"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
-      </div>
-    </section>
-
-    <!-- 空闲模型组（gpu_role: none — CPU-only / 无 GPU 占用） -->
-    <section class="inf-group" id="infFreeGroup">
-      <div class="inf-group-hdr">
-        <span class="inf-group-title">空闲模型</span>
-        <span class="badge" id="infFreeCount">0</span>
-      </div>
-      <div class="inf-card-grid" id="infFreeList">
-        <div class="skeleton"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
-      </div>
-    </section>
-
-    <!-- 云端模型组（E2-B2：自配置区·云端迁入 — 模型页只管"模型"，配置区只管"连接"）。
-         渲染 = cloud.js cloudRenderModels：按厂商分组卡（已连接 pill），
-         每行 = 可路由开关（复用 doCpmToggle）+ 已入池提示（join /admin/model-pools 云端候选）。 -->
-    <section class="inf-group" id="infCloudGroup">
-      <div class="inf-group-hdr">
-        <span class="inf-group-title">云端模型</span>
-        <span class="badge" id="cloudModelCount">0</span>
-      </div>
-      <div class="inf-card-grid" id="cloudModelsList">
-        <div class="skeleton"><div class="skeleton-row"></div></div>
-      </div>
-    </section>
+      <!-- 云端组（E2-B2：自配置区·云端迁入 — 模型页只管"模型"，配置区只管"连接"）。
+           渲染 = cloud.js cloudRenderModels：厂商 chips（>1 厂商才出现）+ 厂商卡
+           （已连接 pill）+ 行级可路由开关（复用 doCpmToggle）+ 已入池提示。 -->
+      <section class="inf-group pg-panel" id="infCloudGroup" role="tabpanel"
+               data-tab-id="cloud" aria-labelledby="modelstab-tab-cloud">
+        <div class="inf-group-hdr">
+          <span class="inf-group-title">云端模型</span>
+          <span class="badge" id="cloudModelCount">0</span>
+        </div>
+        <div class="inf-card-grid" id="cloudModelsList">
+          <div class="skeleton"><div class="skeleton-row"></div></div>
+        </div>
+      </section>
+    </div>
 
     <!-- 部署入口（E2：部署配置归配置·能力包，gwCard 已迁设置页 — 本页无重复操作位） -->
     <div class="if-grid">

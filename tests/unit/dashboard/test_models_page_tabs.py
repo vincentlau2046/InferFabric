@@ -1,0 +1,362 @@
+"""模型页引擎/厂商页内 Tab（P1a Task 2）。
+
+需求：docs/superpowers/plans/2026-11-30-dashboard-p1a-tabs.md Task 2 +
+开工回执裁决（默认决胜序 = 固定引擎序中第一个含运行/休眠模型的引擎）。
+契约：
+- 引擎 Tab 序 = ninfer→vllm→sglang→llama_cpp→ollama→comfyui→tts→asr，
+  未知引擎按字母序排后，无 type → other（不消失、不崩溃）；「云端」恒在末位；
+- 默认选中：固定序首个含运行/休眠模型的引擎 → 第一个存在引擎 → cloud；
+- 持久化 iff_models_tab，存储值消失回退默认；单一分类时 Tab 栏整体隐藏；
+- 切 Tab 零取数（fetch 计数不变）、零写请求；轮询重建后选中态保持；
+- 云端面板内厂商 chips：>1 厂商才出现，iff_cloud_provider 持久化，
+  未选中厂商卡 hidden，切换零 fetch。
+"""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[3]
+UI_JS = ROOT / "inferfabric" / "dashboard" / "js" / "ui.js"
+INFERENCE_JS = ROOT / "inferfabric" / "dashboard" / "js" / "inference.js"
+CLOUD_JS = ROOT / "inferfabric" / "dashboard" / "js" / "cloud.js"
+
+_ENGINE_HARNESS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+
+function el() {
+  return {
+    textContent: '', innerHTML: '', style: {}, disabled: false, className: '', attrs: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
+    addEventListener(t, f) { (this._lis = this._lis || {})[t] = f; },
+    removeEventListener: () => {}, querySelector: () => null, querySelectorAll: () => [],
+    contains() { return true; }, scrollIntoView: () => {},
+    classList: { toggle: () => {}, add: () => {}, remove: () => {} },
+  };
+}
+const els = {};
+const fetchCalls = [];
+const window = {
+  tabRenderers: {},
+  doCpmToggle: () => {},
+  UI: {
+    toast: () => {}, adminHeaders: () => ({}), confirm: () => {},
+    icon: (name) => '[icon:' + name + ']', fmtDur: (s) => s + 's', fmtNum: (n) => String(n),
+  },
+  store: {
+    on: () => {}, forceRefresh: () => {},
+    get: (key) => input.snapshot[key],
+    set: () => {},
+    isGroupActive: () => true,
+  },
+};
+const storage = Object.assign({}, input.storageData || {});
+const document = {
+  getElementById: (id) => (els[id] = els[id] || el()),
+  querySelectorAll: () => [], querySelector: () => null,
+  addEventListener: () => {}, removeEventListener: () => {},
+  createElement: () => el(), body: { appendChild: () => {} },
+  activeElement: null,
+};
+const ctx = {
+  window, document,
+  localStorage: { getItem: (k) => (k in storage ? storage[k] : null),
+                  setItem(k, v) { storage[k] = String(v); } },
+  fetch: async (url) => { fetchCalls.push(url);
+    return { ok: true, status: 200,
+             json: async () => (input.routes && input.routes[url]) || {} }; },
+  console,
+};
+vm.runInNewContext(fs.readFileSync(process.argv[3], 'utf8'), ctx);   // ui.js（UITabs）
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);   // inference.js
+(async () => {
+  window.tabRenderers['tab-inference']();
+  for (let i = 0; i < 500; i++) await Promise.resolve();
+  let clickOut = null;
+  if (input.clickTab) {
+    const wrap = els['modelsTabsWrap'];
+    assert.ok(wrap && wrap._lis && wrap._lis.click, 'modelsTabsWrap must delegate clicks');
+    const before = fetchCalls.length;
+    wrap._lis.click({ target: { getAttribute: () => input.clickTab } });
+    clickOut = { fetchesDelta: fetchCalls.length - before };
+    window.tabRenderers['tab-inference']();   // 重建后选中态应读回
+    for (let i = 0; i < 500; i++) await Promise.resolve();
+  }
+  console.log(JSON.stringify({
+    tabsHtml: els['modelsTabsWrap'] ? els['modelsTabsWrap'].innerHTML : '',
+    panelsHtml: els['modelsEngPanels'] ? els['modelsEngPanels'].innerHTML : '',
+    tabsAfterClick: clickOut ? els['modelsTabsWrap'].innerHTML : null,
+    clickOut, storage,
+  }));
+})().catch(e => { console.error(e); process.exitCode = 1; });
+"""
+
+
+def _snapshot(models, gpu_mode="idle"):
+    return {
+        "models": models,
+        "sleep_states": {},
+        "services_info": {},
+        "status": {"gpu_mode": gpu_mode, "scenario_active": {}},
+        "local_models": {},
+    }
+
+
+_MULTI = [
+    {"name": "m-oll", "mode": "shared", "active": True, "type": "ollama"},
+    {"name": "m-nin", "mode": "exclusive", "active": False, "type": "ninfer"},
+    {"name": "m-llc", "mode": "none", "active": False, "type": "llama_cpp"},
+    {"name": "m-zzz", "mode": "exclusive", "active": False, "type": "zzz"},
+    {"name": "m-non", "mode": "exclusive", "active": False},
+]
+
+
+@pytest.fixture
+def run_engine_tabs(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    harness = tmp_path / "engine_tabs_harness.js"
+    harness.write_text(_ENGINE_HARNESS, encoding="utf-8")
+
+    def run(snapshot, storage_data=None, click_tab=None, routes=None):
+        proc = subprocess.run(
+            [node, str(harness), str(INFERENCE_JS), str(UI_JS)],
+            input=json.dumps({"snapshot": snapshot, "routes": routes or {},
+                              "storageData": storage_data or {},
+                              "clickTab": click_tab}),
+            capture_output=True, text=True, timeout=30,
+        )
+        assert proc.returncode == 0, (
+            f"node harness failed:\nstdout:{proc.stdout}\nstderr:{proc.stderr}"
+        )
+        return json.loads(proc.stdout)
+
+    return run
+
+
+class TestEngineTabGrouping:
+    def test_tab_order_and_unknown_types(self, run_engine_tabs):
+        out = run_engine_tabs(_snapshot(_MULTI))
+        tabs = out["tabsHtml"]
+        order = [tabs.find('data-tab-id="ninfer"'), tabs.find('data-tab-id="llama_cpp"'),
+                 tabs.find('data-tab-id="ollama"'), tabs.find('data-tab-id="zzz"'),
+                 tabs.find('data-tab-id="other"'), tabs.find('data-tab-id="cloud"')]
+        assert all(p >= 0 for p in order), tabs
+        assert order == sorted(order), "引擎 Tab 序不符（固定序 + 未知引擎 + other + cloud）"
+        # 面板与模型归属
+        panels = out["panelsHtml"]
+        for eng in ("ninfer", "ollama", "llama_cpp", "zzz", "other"):
+            assert 'id="modelstab-panel-%s"' % eng in panels
+            assert 'role="tabpanel"' in panels
+
+    def test_models_land_in_own_engine_panel(self, run_engine_tabs):
+        out = run_engine_tabs(_snapshot(_MULTI))
+        panels = out["panelsHtml"]
+        def panel_span(eng):
+            start = panels.find('id="modelstab-panel-%s"' % eng)
+            assert start >= 0, eng
+            nxt = panels.find('id="modelstab-panel-', start + 1)
+            return panels[start:nxt if nxt >= 0 else len(panels)]
+        assert "m-oll" in panel_span("ollama")
+        assert "m-nin" in panel_span("ninfer")
+        assert "m-non" in panel_span("other"), "无 type 模型归入 other，不消失"
+
+
+class TestDefaultSelection:
+    def test_running_engine_wins_over_first(self, run_engine_tabs):
+        out = run_engine_tabs(_snapshot(_MULTI))  # 运行中的是 ollama
+        assert 'aria-selected="true" tabindex="0" data-tab-id="ollama"' in out["tabsHtml"]
+
+    def test_none_running_picks_first_present(self, run_engine_tabs):
+        models = [dict(m, active=False) for m in _MULTI]
+        out = run_engine_tabs(_snapshot(models))
+        assert 'aria-selected="true" tabindex="0" data-tab-id="ninfer"' in out["tabsHtml"]
+
+    def test_stored_respected(self, run_engine_tabs):
+        out = run_engine_tabs(_snapshot(_MULTI), storage_data={"iff_models_tab": "ninfer"})
+        assert 'aria-selected="true" tabindex="0" data-tab-id="ninfer"' in out["tabsHtml"]
+
+    def test_stored_missing_falls_back(self, run_engine_tabs):
+        out = run_engine_tabs(_snapshot(_MULTI), storage_data={"iff_models_tab": "ghost"})
+        assert 'aria-selected="true" tabindex="0" data-tab-id="ollama"' in out["tabsHtml"]
+
+    def test_single_category_hides_bar(self, run_engine_tabs):
+        # 无本地模型 → 仅云端一个分类 → Tab 栏整体隐藏，不画无意义单 Tab
+        out = run_engine_tabs(_snapshot([]))
+        assert out["tabsHtml"] == ""
+
+
+class TestTabSwitch:
+    def test_click_persists_no_fetch_and_survives_rerender(self, run_engine_tabs):
+        # 点非默认 Tab（ollama 是默认选中，幂等 no-op 不落盘）→ ninfer 落盘
+        out = run_engine_tabs(_snapshot(_MULTI), click_tab="ninfer")
+        assert out["storage"].get("iff_models_tab") == "ninfer"
+        assert out["clickOut"]["fetchesDelta"] == 0, "切 Tab 不得触发任何取数"
+        assert 'aria-selected="true" tabindex="0" data-tab-id="ninfer"' in out["tabsAfterClick"]
+
+
+_CLOUD_HARNESS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+
+function el(id) {
+  return {
+    id, textContent: '', innerHTML: '', className: '', value: '', checked: false,
+    style: {}, disabled: false, attrs: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
+    addEventListener(t, f) { (this._lis = this._lis || {})[t] = f; }, removeEventListener() {},
+    appendChild() {}, focus() {}, select() {}, scrollIntoView() {},
+    closest() { return null; }, contains() { return true; },
+    querySelector() { return null; }, querySelectorAll() { return []; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+  };
+}
+const els = {};
+const fetchCalls = [];
+const storage = Object.assign({}, input.storageData || {});
+const doc = {
+  getElementById: (id) => (els[id] = els[id] || el(id)),
+  createElement: (tag) => el('_' + tag),
+  addEventListener() {}, removeEventListener() {},
+  querySelector() { return null; }, querySelectorAll() { return []; },
+  body: { appendChild() {}, removeChild() {} }, execCommand() { return false; },
+  activeElement: null,
+};
+const window = {
+  tabRenderers: {},
+  doCpmToggle: () => {},
+  addEventListener() {}, removeEventListener() {},
+  UI: {
+    toast: () => {}, adminHeaders: () => ({'Content-Type': 'application/json'}),
+    confirm: () => {}, icon: (n) => '[icon:' + n + ']', fmtNum: (n) => String(n),
+    fmtDur: (s) => s + 's', skeleton: () => {},
+  },
+  store: { on() {}, get: () => null, isGroupActive: () => false, forceRefresh() {} },
+};
+const fetchMock = async (url, options) => {
+  fetchCalls.push(url);
+  const key = (options && options.method || 'GET') + ' ' + url;
+  const r = (input.routes && (input.routes[key] || input.routes[url])) || {};
+  return { ok: r.status ? r.status < 300 : true, status: r.status || 200,
+           json: async () => r.body || {} };
+};
+const ctx = {
+  window, document: doc, fetch: fetchMock,
+  localStorage: { getItem: (k) => (k in storage ? storage[k] : null),
+                  setItem(k, v) { storage[k] = String(v); } },
+  navigator: {clipboard: {writeText: async () => {}}},
+  sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+  location: {protocol: 'http:', hostname: '127.0.0.1'},
+  setTimeout, clearTimeout, console,
+};
+vm.runInNewContext(fs.readFileSync(process.argv[3], 'utf8'), ctx);   // ui.js
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);   // cloud.js
+(async () => {
+  await window.renderCloud();
+  for (let i = 0; i < 500; i++) await Promise.resolve();
+  let clickOut = null;
+  if (input.clickProvider) {
+    const host = els['cloudModelsList'];
+    assert.ok(host && host._lis && host._lis.click, 'cloudModelsList must delegate chip clicks');
+    const chip = el('chip');
+    chip.attrs = { 'data-tab-id': input.clickProvider };
+    const before = fetchCalls.length;
+    host._lis.click({ target: { getAttribute: () => null,
+                                closest: () => chip } });
+    clickOut = { fetchesDelta: fetchCalls.length - before };
+  }
+  console.log(JSON.stringify({
+    cloudHtml: els['cloudModelsList'] ? els['cloudModelsList'].innerHTML : '',
+    clickOut, storage,
+  }));
+})().catch(e => { console.error(e); process.exitCode = 1; });
+"""
+
+
+def _cloud_routes(providers, models):
+    return {
+        "/admin/cloud/providers": {"status": 200,
+                                   "body": {"providers": providers, "models": models}},
+        "/admin/model-pools": {"status": 200, "body": {"revision": 1, "pools": {}}},
+        "GET /admin/cloud/presets": {"status": 200, "body": {"presets": []}},
+    }
+
+
+def _provider(name, models):
+    return {"name": name, "enabled": True, "key_env_set": True,
+            "openai_base": "https://api.example.com/v1",
+            "enabled_models": models, "model_specs": [], "candidates": []}
+
+
+@pytest.fixture
+def run_cloud_chips(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    harness = tmp_path / "cloud_chips_harness.js"
+    harness.write_text(_CLOUD_HARNESS, encoding="utf-8")
+
+    def run(providers, models, storage_data=None, click_provider=None):
+        proc = subprocess.run(
+            [node, str(harness), str(CLOUD_JS), str(UI_JS)],
+            input=json.dumps({"routes": _cloud_routes(providers, models),
+                              "storageData": storage_data or {},
+                              "clickProvider": click_provider}),
+            capture_output=True, text=True, timeout=30,
+        )
+        assert proc.returncode == 0, (
+            f"node harness failed:\nstdout:{proc.stdout}\nstderr:{proc.stderr}"
+        )
+        return json.loads(proc.stdout)
+
+    return run
+
+
+class TestCloudProviderChips:
+    def test_two_providers_show_chips_and_hide_others(self, run_cloud_chips):
+        out = run_cloud_chips(
+            [_provider("lab-a", ["m-1"]), _provider("lab-b", ["m-2"])],
+            [{"provider": "lab-a", "model_id": "m-1"},
+             {"provider": "lab-b", "model_id": "m-2"}])
+        html = out["cloudHtml"]
+        assert 'id="cloudProvChips"' in html
+        assert 'data-tab-id="lab-a"' in html and 'data-tab-id="lab-b"' in html
+        # 默认选中首个厂商；lab-b 卡 hidden
+        assert 'aria-selected="true" tabindex="0" data-tab-id="lab-a"' in html
+        assert 'data-provider-grp="lab-b" hidden' in html or \
+               'hidden data-provider-grp="lab-b"' in html
+        assert 'data-provider-grp="lab-a"' in html
+
+    def test_single_provider_hides_chips(self, run_cloud_chips):
+        out = run_cloud_chips(
+            [_provider("lab-a", ["m-1"])],
+            [{"provider": "lab-a", "model_id": "m-1"}])
+        html = out["cloudHtml"]
+        assert 'id="cloudProvChips"' not in html, "单厂商不出无意义 chips"
+        assert "lab-a" in html
+
+    def test_chip_click_persists_no_fetch(self, run_cloud_chips):
+        out = run_cloud_chips(
+            [_provider("lab-a", ["m-1"]), _provider("lab-b", ["m-2"])],
+            [], storage_data=None, click_provider="lab-b")
+        assert out["storage"].get("iff_cloud_provider") == "lab-b"
+        assert out["clickOut"]["fetchesDelta"] == 0, "切厂商 chip 零取数"
+
+    def test_stored_provider_respected(self, run_cloud_chips):
+        out = run_cloud_chips(
+            [_provider("lab-a", ["m-1"]), _provider("lab-b", ["m-2"])],
+            [], storage_data={"iff_cloud_provider": "lab-b"})
+        html = out["cloudHtml"]
+        assert 'aria-selected="true" tabindex="0" data-tab-id="lab-b"' in html

@@ -18,6 +18,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 INFERENCE_JS = ROOT / "inferfabric" / "dashboard" / "js" / "inference.js"
+UI_JS = ROOT / "inferfabric" / "dashboard" / "js" / "ui.js"
 BASE_HTML = ROOT / "inferfabric" / "dashboard" / "base.html"
 STORE_JS = ROOT / "inferfabric" / "dashboard" / "js" / "store.js"
 
@@ -40,6 +41,7 @@ function el() {
     addEventListener(t, f) { (this._lis = this._lis || {})[t] = f; },
     removeEventListener: () => {},
     querySelector: () => null,
+    querySelectorAll: () => [],
     contains() { return true; },
     scrollIntoView: () => {},
     classList: { toggle: () => {}, add: () => {}, remove: () => {} },
@@ -74,12 +76,16 @@ const document = {
   createElement: () => el(),
   body: { appendChild: () => {} },
 };
-vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
+const ctx = {
   window, document,
+  localStorage: { getItem: () => (input.storageData || {})['iff_models_tab'] ?? null,
+                  setItem(k, v) { (input.storageData = input.storageData || {})[k] = String(v); } },
   fetch: async (url) => ({ ok: true, status: 200,
                            json: async () => (input.routes && input.routes[url]) || {} }),
   console,
-});
+};
+vm.runInNewContext(fs.readFileSync(process.argv[3], 'utf8'), ctx);   // ui.js（UITabs）
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);   // inference.js
 (async () => {
   window.tabRenderers['tab-inference']();
   // 在池索引等异步取数落地后再读终态（微任务排空，同 settings harness 语义）
@@ -107,9 +113,8 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
     clickOut = { spanCalls, inputCalls: cpmCalls.length, lastCall: cpmCalls[0] || null };
   }
   console.log(JSON.stringify({
-    excl: els['infExclList'].innerHTML,
-    shrd: els['infShrdList'].innerHTML,
-    free: els['infFreeList'].innerHTML,
+    panels: els['modelsEngPanels'] ? els['modelsEngPanels'].innerHTML : '',
+    tabs: els['modelsTabsWrap'] ? els['modelsTabsWrap'].innerHTML : '',
     cpmSpanCalls: clickOut ? clickOut.spanCalls : null,
     cpmInputCalls: clickOut ? clickOut.inputCalls : null,
     cpmCall: clickOut ? clickOut.lastCall : null,
@@ -131,7 +136,7 @@ def render_inference(tmp_path):
 
     def run(snapshot, routes=None, click=False):
         proc = subprocess.run(
-            [node, str(harness), str(INFERENCE_JS)],
+            [node, str(harness), str(INFERENCE_JS), str(UI_JS)],
             input=json.dumps({"snapshot": snapshot, "routes": routes or {},
                               "click": click}),
             capture_output=True, text=True, timeout=15,
@@ -164,22 +169,19 @@ def _snapshot(gpu_mode):
 
 def test_gpu_idle_recommends_exactly_one_start(render_inference):
     out = render_inference(_snapshot("idle"))
-    # 整页唯一 btn-pri，落在独占组；建议徽标唯一
-    assert out["excl"].count("btn btn-pri") == 1
-    assert out["shrd"].count("btn btn-pri") == 0
-    assert out["free"].count("btn btn-pri") == 0
-    assert out["excl"].count(">建议</span>") == 1
-    # 推荐落在独占组第一个停止模型（model-a active，model-b 首个停止）
-    b_pos = out["excl"].find("model-b")
+    # 整页唯一 btn-pri；建议徽标唯一（P1a：#modelsEngPanels 聚合各引擎面板）
+    assert out["panels"].count("btn btn-pri") == 1
+    assert out["panels"].count(">建议</span>") == 1
+    # 推荐落在独占模型里第一个停止者（model-a active，model-b 首个停止）
+    b_pos = out["panels"].find("model-b")
     assert b_pos != -1
-    assert out["excl"].find("btn btn-pri") > b_pos
+    assert out["panels"].find("btn btn-pri") > b_pos
 
 
 def test_gpu_busy_no_recommendation(render_inference):
     out = render_inference(_snapshot("exclusive"))
-    assert out["excl"].count("btn btn-pri") == 0
-    assert "建议" not in out["excl"]
-    assert out["shrd"].count("btn btn-pri") == 0
+    assert out["panels"].count("btn btn-pri") == 0
+    assert "建议" not in out["panels"]
 
 
 def test_sleeping_exclusive_excluded_from_recommendation(render_inference):
@@ -187,11 +189,11 @@ def test_sleeping_exclusive_excluded_from_recommendation(render_inference):
     snap = _snapshot("idle")
     snap["sleep_states"] = {"model-b": {"state": "sleeping"}}
     out = render_inference(snap)
-    assert out["excl"].count("btn btn-pri") == 1
-    assert out["excl"].count(">建议</span>") == 1
-    c_pos = out["excl"].find("model-c")
+    assert out["panels"].count("btn btn-pri") == 1
+    assert out["panels"].count(">建议</span>") == 1
+    c_pos = out["panels"].find("model-c")
     assert c_pos != -1
-    assert out["excl"].find("btn btn-pri") > c_pos
+    assert out["panels"].find("btn btn-pri") > c_pos
 
 
 def test_missing_status_never_recommends(render_inference):
@@ -199,22 +201,19 @@ def test_missing_status_never_recommends(render_inference):
     snap = _snapshot("exclusive")
     snap["status"] = {}
     out = render_inference(snap)
-    assert out["excl"].count("btn btn-pri") == 0
-    assert "建议" not in out["excl"]
+    assert out["panels"].count("btn btn-pri") == 0
+    assert "建议" not in out["panels"]
 
 
 def test_stopped_card_collapses_to_two_slots(render_inference):
     out = render_inference(_snapshot("idle"))
     # 运行卡（model-a）保留 4 槽；停止卡不再有 端口/uptime 死列
-    assert out["excl"].count("<dt>端口</dt>") == 1
-    assert out["excl"].count("<dt>uptime</dt>") == 1
-    assert out["excl"].count("<dt>模式</dt>") == 2  # model-b + model-c
-    assert out["excl"].count("<dt>精度</dt>") == 3
-    # 空闲/共享组的停止卡同样塌缩
-    assert out["shrd"].count("<dt>模式</dt>") == 1
-    assert out["shrd"].count("<dt>端口</dt>") == 0
+    assert out["panels"].count("<dt>端口</dt>") == 1
+    assert out["panels"].count("<dt>uptime</dt>") == 1
+    assert out["panels"].count("<dt>模式</dt>") == 3  # model-b + model-c + shared-1（停止卡槽）
+    assert out["panels"].count("<dt>精度</dt>") == 4  # 3 停止卡 + 运行卡（model-a）各 1
     # 精度缺失的停止卡显式占位 —（不回退裸空）
-    assert "<dd class=\"mono\">—</dd>" in out["excl"]
+    assert "<dd class=\"mono\">—</dd>" in out["panels"]
 
 
 def test_nav_grouped_ia_and_aria_current():
@@ -268,25 +267,25 @@ class TestPoolHints:
         out = render_inference(_snapshot("idle"), routes={
             "/admin/model-pools": _pool_defs()})
         # model-b 在池 flash P1（独占组）；chip = 池名 + 优先级双编码
-        assert "池 flash" in out["excl"]
-        assert "P1" in out["excl"]
+        assert "池 flash" in out["panels"]
+        assert "P1" in out["panels"]
         # model-a 在池 max P1
-        assert "池 max" in out["excl"]
+        assert "池 max" in out["panels"]
         # 跳转路由页入口（有在池关系的卡才有）
-        assert 'data-action="goto-pool"' in out["excl"]
-        assert out["excl"].count('data-action="goto-pool"') == 2
+        assert 'data-action="goto-pool"' in out["panels"]
+        assert out["panels"].count('data-action="goto-pool"') == 2
 
     def test_cloud_candidate_never_labels_local_card(self, render_inference):
         out = render_inference(_snapshot("idle"), routes={
             "/admin/model-pools": _pool_defs()})
         # 云端候选按 target=provider/model_id join，绝不落到本地卡
-        assert "deepseek" not in out["excl"]
+        assert "deepseek" not in out["panels"]
 
     def test_unpooled_model_has_no_pool_ui(self, render_inference):
         out = render_inference(_snapshot("idle"), routes={
             "/admin/model-pools": {"revision": 1, "pools": {}}})
-        assert 'data-action="goto-pool"' not in out["excl"]
-        assert "池 " not in out["excl"]
+        assert 'data-action="goto-pool"' not in out["panels"]
+        assert "池 " not in out["panels"]
 
     def test_shared_group_cards_get_hints_too(self, render_inference):
         snap = _snapshot("idle")
@@ -296,8 +295,8 @@ class TestPoolHints:
         defs["pools"]["flash"]["candidates"].append(
             {"kind": "local", "target": "model-b2", "priority": 3})
         out = render_inference(snap, routes={"/admin/model-pools": defs})
-        assert "池 flash" in out["shrd"]
-        assert 'data-action="goto-pool"' in out["shrd"]
+        assert "池 flash" in out["panels"]
+        assert 'data-action="goto-pool"' in out["panels"]
 
 
 class TestPoolNavWiring:
