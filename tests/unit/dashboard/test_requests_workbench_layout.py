@@ -7,6 +7,7 @@
   媒体查询隐藏次要信息 + 护栏防再溢出。
 """
 from pathlib import Path
+import re
 
 import inferfabric.dashboard as dash
 
@@ -52,6 +53,35 @@ class TestToolbarSeparatedFromHeader:
         html = FRAG.read_text(encoding="utf-8")
         for cid in EXPECTED_IDS:
             assert f'id="{cid}"' in html, f"控件 id 缺失：{cid}（requests.js 按 id 绑定）"
+
+
+class TestNarrowColumnCss:
+    """P1b Task 2：≤720px 列优先级（CSS 层，不写用户选列）+ 表格局部滚动护栏。"""
+
+    def test_narrow_hides_secondary_columns(self):
+        css = CSS.read_text(encoding="utf-8")
+        assert "@media (max-width: 720px)" in css, "缺 720px 断点"
+        block = css[css.index("@media (max-width: 720px)"):]
+        for col in ("tokens", "dur", "cache", "agent"):
+            assert f'[data-col="{col}"]' in block, \
+                f"≤720px 须隐藏 {col} 列（时间/状态/模型保留）"
+        # 时间/状态/模型不得出现在窄屏隐藏集
+        for col in ("time", "status", "model"):
+            seg = block[block.index("}") + 1:] if "}" in block else block
+            assert f'.req-tbl [data-col="{col}"]' not in seg[:200], \
+                f"{col} 列不得在窄屏隐藏"
+
+    def test_table_wrap_local_scroll(self):
+        css = CSS.read_text(encoding="utf-8")
+        assert re.search(r"#reqTable[^{]*\{[^}]*overflow-x:\s*auto", css), \
+            "#reqTable 需 overflow-x:auto（721–1100px 局部滚动护栏，页面不横滚）"
+
+    def test_identity_cells_ellipsis_capped(self):
+        css = CSS.read_text(encoding="utf-8")
+        assert re.search(r'\.req-tbl [^{]*\.req-clip[^{]*\{[^}]*text-overflow:\s*ellipsis', css), \
+            "模型/客户端列需 .req-clip max-width + ellipsis（完整值在详情行）"
+        assert re.search(r'\.req-clip[^{]*\{[^}]*max-width', css), \
+            ".req-clip 需 max-width 上限"
 
 
 class TestTopbarNarrowShell:

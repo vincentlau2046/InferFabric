@@ -787,3 +787,43 @@ def test_row_expand_refocus_not_fired_without_focused_row(tmp_path):
         "steps": [{"key": {"key": "Enter", "reqId": "iff-1"}}],
     })
     assert not any(rid.startswith("row-") for rid in out["focusLog"]), out["focusLog"]
+
+
+# ── P1b Task 2：窄屏列优先级标注 + 详情行补全 ──────────────────
+# 规格：docs/superpowers/plans/2026-11-30-dashboard-p1b-workbench.md Task 2。
+# 窄屏（≤720px）CSS 按 data-col 隐藏 tokens/dur/cache/agent —— 标注是前提；
+# 被隐藏列的值由详情行兜底（详情行恒含完整模型名 + Tokens/耗时/缓存）。
+
+class TestColumnPriorityP1b:
+    def test_th_td_carry_data_col(self, tmp_path):
+        out = _run_harness(tmp_path, {"hash": "#/requests",
+                                      "responses": [_RESP_OK], "steps": []})
+        html = out["tableHTML"]
+        for col in ("time", "status", "model", "agent", "tokens", "dur", "cache"):
+            assert f'<th data-col="{col}">' in html, f"表头缺 data-col={col}"
+            assert f'data-col="{col}"' in html.split("<tbody>")[1], \
+                f"行单元格缺 data-col={col}"
+
+    def test_detail_row_carries_full_identity_and_metrics(self, tmp_path):
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK],
+            "steps": [{"expand": "iff-1"}],
+        })
+        html = out["tableHTML"]
+        assert "req-detail" in html, "展开后应有详情行"
+        # 完整模型名（截断列的唯一完整值去处）
+        assert "模型 <b>m1</b>" in html
+        # 耗时 / Tokens / 缓存（_log_row: in=100 out=20 cached=50 dur=900ms）
+        assert "900ms" in html
+        assert "100 / 20" in html
+        assert "50.0%" in html
+
+    def test_user_column_choice_not_rewritten_by_narrow_css(self, tmp_path):
+        """用户选列契约不动：取消勾选 tokens 只改 _cols（JS 渲染层），
+        CSS 窄屏隐藏不写回 localStorage（harness 无 CSS，验证 JS 侧语义）。"""
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK],
+            "steps": [{"fire": ["reqCol-tokens", "click"]}],
+        })
+        assert out["colsChecked"]["tokens"] is False
+        assert "tokens" not in (out["cols"] or []), "选列持久化语义不变"

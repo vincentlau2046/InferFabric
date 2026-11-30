@@ -287,18 +287,18 @@
 
   function cellHtml(col, l) {
     switch (col) {
-      case 'time': return '<td class="mono">' + escHtml(fmtTs(l.timestamp)) + '</td>';
+      case 'time': return '<td data-col="time" class="mono">' + escHtml(fmtTs(l.timestamp)) + '</td>';
       case 'status': {
         var cls = statusCls(l.status);
-        return '<td><span class="badge' + (cls ? ' ' + cls : '') + '">' +
+        return '<td data-col="status"><span class="badge' + (cls ? ' ' + cls : '') + '">' +
                escHtml(l.status == null ? '—' : l.status) + '</span></td>';
       }
-      case 'model': return '<td>' + escHtml(l.model || '—') + '</td>';
-      case 'agent': return '<td class="mono">' + escHtml(l.agent || '—') + '</td>';
+      case 'model': return '<td data-col="model"><span class="req-clip">' + escHtml(l.model || '—') + '</span></td>';
+      case 'agent': return '<td data-col="agent" class="mono"><span class="req-clip">' + escHtml(l.agent || '—') + '</span></td>';
       case 'tokens':
-        return '<td class="mono num">' + escHtml(fmtNum(l.tokens_in) + ' / ' + fmtNum(l.tokens_out)) + '</td>';
+        return '<td data-col="tokens" class="mono num">' + escHtml(fmtNum(l.tokens_in) + ' / ' + fmtNum(l.tokens_out)) + '</td>';
       case 'dur':
-        return '<td class="mono num">' +
+        return '<td data-col="dur" class="mono num">' +
                escHtml(l.duration_ms != null ? Math.round(l.duration_ms) + 'ms' : '—') + '</td>';
       case 'cache': {
         var rate = '—';
@@ -306,7 +306,7 @@
           var c = Math.min(l.tokens_in_cached || 0, l.tokens_in);
           rate = (c / l.tokens_in * 100).toFixed(1) + '%';
         }
-        return '<td class="mono num">' + escHtml(rate) + '</td>';
+        return '<td data-col="cache" class="mono num">' + escHtml(rate) + '</td>';
       }
       default: return '<td>—</td>';
     }
@@ -332,6 +332,18 @@
   function detailHtml(l) {
     var parts = [];
     parts.push('req <span class="mono">' + escHtml(l.req_id || '—') + '</span>');
+    // P1b：窄屏（≤720px）CSS 隐藏 tokens/dur/cache/agent 列 —— 详情行是这些
+    // 值在窄屏的唯一去处；模型列宽屏亦截断（max-width+ellipsis），完整名恒在此。
+    parts.push('模型 <b>' + escHtml(l.model || '—') + '</b>');
+    parts.push('耗时 ' + escHtml(l.duration_ms != null ? Math.round(l.duration_ms) + 'ms' : '—'));
+    parts.push('Tokens ' + escHtml(fmtNum(l.tokens_in) + ' / ' + fmtNum(l.tokens_out)));
+    var rate = '—';
+    if (l.tokens_in > 0) {
+      var c = Math.min(l.tokens_in_cached || 0, l.tokens_in);
+      rate = (c / l.tokens_in * 100).toFixed(1) + '%';
+    }
+    parts.push('缓存 ' + escHtml(rate));
+    parts.push('客户端 <span class="mono">' + escHtml(l.agent || '—') + '</span>');
     if (l.pool && typeof l.pool === 'object') {
       var p = l.pool;
       parts.push('池 <b>' + escHtml(p.name || '—') + '</b>');
@@ -403,7 +415,7 @@
       return;
     }
     var head = _cols.map(function (c) {
-      return '<th>' + escHtml(COL_LABELS[c]) + '</th>';
+      return '<th data-col="' + c + '">' + escHtml(COL_LABELS[c]) + '</th>';
     }).join('');
     var body = '';
     var logs = _state.logs;
