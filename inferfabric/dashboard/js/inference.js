@@ -246,7 +246,143 @@
     listEl.innerHTML = html;
   }
 
-  /* ── 清理已不活跃模型的 uptime 记录 ── */
+  /* ── 页内 Tab（P1a）：引擎分类 + 云端 ──
+   * 契约（plan Task 2 + 开工回执裁决）：
+   * - Tab 序 = 固定引擎序 → 未知引擎（字母序）→ other → cloud（恒在末位）；
+   * - 默认选中 = 固定序中第一个含运行/休眠模型的引擎 → 第一个存在引擎 → cloud；
+   * - 持久化 iff_models_tab；分类消失回退默认；单一分类隐藏 Tab 栏；
+   * - 切换零取数（bind 只翻 DOM + 持久化）。 */
+  var ENGINE_ORDER = ['ninfer', 'vllm', 'sglang', 'llama_cpp', 'ollama',
+                      'comfyui', 'tts', 'asr'];
+  var _activeTab = null;   // 模块态：轮询重建的恢复源（优先于存储）
+
+  function modelEngine(m, servicesInfo) {
+    var info = servicesInfo && servicesInfo[m.name];
+    var t = (info && info.type) || m.type || '';
+    return t || 'other';
+  }
+
+  function engineSort(a, b) {
+    var ia = ENGINE_ORDER.indexOf(a), ib = ENGINE_ORDER.indexOf(b);
+    if (ia !== -1 || ib !== -1) {
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    }
+    if (a === 'other') return 1;
+    if (b === 'other') return -1;
+    return a < b ? -1 : (a > b ? 1 : 0);
+  }
+
+  function stateRank(m, sleepStates) {
+    if (m.active && !(sleepStates && sleepStates[m.name])) return 0;   // 运行
+    if (sleepStates && sleepStates[m.name]) return 1;                  // 休眠
+    return 2;                                                          // 停止
+  }
+
+  function renderEngineTabs(models, sleepStates, servicesInfo, scenarioActive, recommendedName) {
+    var tabsWrap = $('modelsTabsWrap');
+    var host = $('modelsEngPanels');
+    if (!tabsWrap || !host || !window.UITabs) return;
+    var root = $('tab-inference');
+    var T = window.UITabs;
+
+    // 按引擎归组（组内：运行 → 休眠 → 停止，稳定保持输入序）
+    var byEng = {};
+    (models || []).forEach(function (m) {
+      if (!m) return;
+      var e = modelEngine(m, servicesInfo);
+      (byEng[e] = byEng[e] || []).push(m);
+    });
+    var engines = Object.keys(byEng).sort(engineSort);
+
+    // Tab 集（云端恒在末位 —— 其空态承载「前往连接」引导）
+    var tabs = engines.map(function (e) {
+      return { id: e, label: engineLabel(e), badge: byEng[e].length };
+    });
+    tabs.push({ id: 'cloud', label: '云端', panel: 'infCloudGroup' });
+
+    // 默认选中：固定序首个含运行/休眠的引擎 → 第一个存在引擎 → cloud
+    var def = null;
+    for (var i = 0; i < engines.length && def === null; i++) {
+      var list = byEng[engines[i]];
+      for (var j = 0; j < list.length; j++) {
+        if (stateRank(list[j], sleepStates) < 2) { def = engines[i]; break; }
+      }
+    }
+    if (def === null) def = engines.length ? engines[0] : 'cloud';
+    // 存储值命中 → 沿用；消失（引擎下线等）→ 回退默认决胜，而非首 Tab
+    var stored = _activeTab || T.read('iff_models_tab') || '';
+    var hit = false;
+    for (var k = 0; k < tabs.length; k++) {
+      if (tabs[k].id === stored) { hit = true; break; }
+    }
+    var sel = hit ? stored : def;
+    _activeTab = sel;
+
+    // 焦点跨重建保留（目录预热/轮询重建都会重写 tabsWrap）
+    var focusId = null;
+    try {
+      var ae = document.activeElement;
+      if (ae && tabsWrap.contains(ae) && ae.id) focusId = ae.id;
+    } catch (e1) { /* 焦点读取失败不阻塞渲染 */ }
+
+    tabsWrap.innerHTML = tabs.length > 1
+      ? T.render('modelsTabs', '模型分类', tabs, sel, 'modelstab') : '';
+
+    var html = '';
+    engines.forEach(function (e) {
+      var list = byEng[e].slice().sort(function (a, b) {
+        return stateRank(a, sleepStates) - stateRank(b, sleepStates);
+      });
+      var cards = '';
+      list.forEach(function (m) {
+        var info = servicesInfo[m.name] || null;
+        var sleep = sleepStates[m.name] || null;
+        var scn = scenarioActive && scenarioActive[m.name];
+        cards += modelCard(m, info, sleep, scn || 'default',
+                           recommendedName && m.name === recommendedName);
+      });
+      html += '<section class="inf-group pg-panel" role="tabpanel" ' +
+        'id="modelstab-panel-' + escAttr(e) + '" data-tab-id="' + escAttr(e) + '"' +
+        ' aria-labelledby="modelstab-tab-' + escAttr(e) + '"' +
+        (sel === e ? '' : ' hidden') + '>' +
+        '<div class="inf-group-hdr">' +
+          '<span class="inf-group-title">' + escHtml(engineLabel(e)) + '</span>' +
+          '<span class="badge">' + list.length + '</span>' +
+        '</div>' +
+        '<div class="inf-card-grid">' + cards + '</div>' +
+      '</section>';
+    });
+    host.innerHTML = html;
+
+    if (focusId) {
+      try {
+        var refocus = document.getElementById(focusId);
+        if (refocus && typeof refocus.focus === 'function') refocus.focus();
+      } catch (e2) { /* 元素已消失则放弃 */ }
+    }
+    if (root) T.apply(root, sel);
+    if (!_tabsApi) {
+      _tabsApi = T.bind(tabsWrap, {
+        storageKey: 'iff_models_tab',
+        tabs: tabs,
+        active: sel,
+        applyRoot: root,
+        onPick: function (id) {
+          _activeTab = id;
+          // apply 以 root 为根会翻转云端 chips 的选中态 —— 恢复
+          if (typeof window.cloudSyncProvChips === 'function') window.cloudSyncProvChips();
+        },
+      });
+    } else {
+      _tabsApi.sync(sel);   // 重建后对齐内部状态（DOM 已写好）
+    }
+    // 云端面板可见时恢复厂商 chips 选中态（apply 把 [role=tab] 全置未选）
+    if (typeof window.cloudSyncProvChips === 'function') window.cloudSyncProvChips();
+  }
+
+  var _tabsApi = null;
   function pruneUptime(models) {
     if (!models) return;
     var live = {};
@@ -285,12 +421,8 @@
       }
     }
 
-    renderGroup($('infExclGroup'), $('infExclCount'), $('infExclList'),
-                g.exclusive, sleepStates, servicesInfo, scenarioActive, recommendedName);
-    renderGroup($('infShrdGroup'), $('infShrdCount'), $('infShrdList'),
-                g.shared, sleepStates, servicesInfo, scenarioActive, null);
-    renderGroup($('infFreeGroup'), $('infFreeCount'), $('infFreeList'),
-                g.none, sleepStates, servicesInfo, scenarioActive, null);
+    // P1a：角色分组（独占/共享/空闲）退役为卡内信息 —— 面板按引擎装配
+    renderEngineTabs(models, sleepStates, servicesInfo, scenarioActive, recommendedName);
   }
 
   window.renderInference = renderInference;

@@ -810,22 +810,24 @@ def test_monitor_power_card_contract():
 
 
 def test_inference_structure():
-    """推理页 DOM 契约：三组模型容器 + 部署入口（E2：网关控制卡迁设置页）。
+    """推理页 DOM 契约（P1a 页内 Tab 化，2026-11-30）：Tab 宿主 + 面板宿主 + 云端组 + 部署入口。
 
-    断言 get_html() 含：
-      - 三组模型容器（独占/共享/空闲）
-      - #infDeployCard（部署入口卡）
-    网关控制卡（gwCard/cacheToggle/cacheHits/rlMeta）位置契约归
-    test_config_routes.py::TestGwCardFragment（settings.html 持有，
-    models.html 无重复操作位）。"""
+    引擎 Tab 化后：独占/共享/空闲三个静态分组退役（角色信息保留在模型卡
+    模式槽/badge），面板由 inference.js 按引擎动态渲染进 #modelsPanels；
+    云端组是静态的「云端」面板（role=tabpanel）。断言 get_html() 含新宿主
+    与既有契约，旧角色分组 id 不得回流。"""
     html = _html()
     for el in (
-        'id="infExclGroup"',
-        'id="infShrdGroup"',
-        'id="infFreeGroup"',
+        'id="modelsTabsWrap"',
+        'id="modelsEngPanels"',
+        'id="infCloudGroup"',
         'id="infDeployCard"',
     ):
         assert el in html, "missing inference contract id: %s" % el
+    for dead in ('id="infExclGroup"', 'id="infShrdGroup"', 'id="infFreeGroup"'):
+        assert dead not in html, "role section must stay retired by P1a tabs: %s" % dead
+    # 云端组 = 静态 tabpanel（云端 tab 恒在，空态承载「前往连接」引导）
+    assert 'id="infCloudGroup" role="tabpanel"' in html
     # 部署入口按钮（data-action 契约）
     assert 'data-action="goto-deploy"' in html, "missing deploy entry button"
 

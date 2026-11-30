@@ -1198,6 +1198,8 @@
    * target = provider/model_id）。行集 = enabled_models ∪ model_specs ∪ 注册表，
    * 勾选态 = 是否在可路由注册表（勾选即路由，与策展语义一致）。 */
   var _cloudPoolIndex = {};   // 'provider/model_id' → [{pool, priority}]
+  var _cloudProvSel = null;   // P1a：当前选中厂商（chips 选中态，持久化 iff_cloud_provider）
+  var _cloudProvNames = [];   // P1a：当前出卡厂商集（chips 点击的语义域）
 
   function buildCloudPoolIndex(def) {
     var idx = {};
@@ -1230,7 +1232,7 @@
     models.forEach(function (m) {
       reg[(m.provider || '') + '/' + (m.model_id || m.id || '')] = m;
     });
-    var html = '';
+    var groups = [];
     _providers.forEach(function (p) {
       // 行集 = 发现候选 ∪ 手填/声明 specs ∪ 注册表内该厂商模型（并集去重）
       var ids = [];
@@ -1284,24 +1286,89 @@
               : '') +
           '</div>';
       });
-      html +=
-        '<div class="if-card cp-cloud-grp">' +
-          '<div class="if-card-hdr">' +
-            '<span class="if-card-title">' + esc(p.name) + '</span>' +
-            '<span class="badge ' + (connected ? 'ok' : 'warn') + '">' + (connected ? '已连接' : '未连接') + '</span>' +
-            '<span style="margin-left:auto">' +
-              '<button type="button" class="btn btn-sec btn-sm" data-action="goto-cloud-connect">连接与密钥</button>' +
-            '</span>' +
-          '</div>' +
-          '<div class="if-card-body"><div class="cpm-list">' + rows + '</div></div>' +
-        '</div>';
+      groups.push({ name: p.name, connected: connected, rows: rows });
     });
-    if (!html) {
+    if (!groups.length) {
       list.innerHTML = '<div class="if-empty">云端 Provider 尚未勾选任何模型 — 到「连接与密钥」的 Provider 行点「模型」勾选候选</div>';
       return;
     }
+    // P1a：厂商 chips —— >1 厂商才出现；选中态持久化 iff_cloud_provider，
+    // 未选中厂商卡 hidden。chips 复用 UITabs（role=tab + roving tabindex）。
+    var UT = window.UITabs || null;
+    _cloudProvNames = groups.map(function (g) { return g.name; });
+    var provTabs = _cloudProvNames.map(function (n) { return { id: n, label: n }; });
+    _cloudProvSel = UT
+      ? UT.resolve(provTabs, _cloudProvSel || UT.read('iff_cloud_provider'))
+      : _cloudProvNames[0];
+    var provChips = (UT && groups.length > 1)
+      ? UT.render('cloudProvChips', '云端厂商', provTabs, _cloudProvSel, 'cloudprov') : '';
+    var html = provChips;
+    groups.forEach(function (g) {
+      html +=
+        '<div' + (g.name === _cloudProvSel ? '' : ' hidden') +
+          ' data-provider-grp="' + esc(g.name) + '"' +
+          ' id="cloudprov-panel-' + esc(g.name) + '"' +
+          ' aria-labelledby="cloudprov-tab-' + esc(g.name) + '">' +
+          '<div class="if-card cp-cloud-grp">' +
+            '<div class="if-card-hdr">' +
+              '<span class="if-card-title">' + esc(g.name) + '</span>' +
+              '<span class="badge ' + (g.connected ? 'ok' : 'warn') + '">' + (g.connected ? '已连接' : '未连接') + '</span>' +
+              '<span style="margin-left:auto">' +
+                '<button type="button" class="btn btn-sec btn-sm" data-action="goto-cloud-connect">连接与密钥</button>' +
+              '</span>' +
+            '</div>' +
+            '<div class="if-card-body"><div class="cpm-list">' + g.rows + '</div></div>' +
+          '</div>' +
+        '</div>';
+    });
     list.innerHTML = html;
+    // 终审 I2/M1：重建后对齐 bind 内部态（chips 的 aria 已按 _cloudProvSel
+    // 写好，只同步不落 DOM —— 否则锚点式回退后首击被去重早退丢弃）
+    if (_chipsApi) _chipsApi.sync(_cloudProvSel);
   }
+
+  /* ── P1a：厂商 chips 交互（零取数页内切换） ──
+   * 终审 M1：chips 是 role=tablist —— 交互统一走 UITabs.bind（点击 + 方向键
+   * /Home/End roving + 焦点跟随），替代只认 click 的手写委托。
+   * bind 挂稳定根 #cloudModelsList（chips 每次重建重写 innerHTML）；filter
+   * 允许名单只认 _cloudProvNames 内的 data-tab-id —— 行内其它 data-tab-id
+   * 祖先（#infCloudGroup="cloud"）不误触。
+   * 切换 = 写 iff_cloud_provider + 翻转 chips aria 与厂商卡 hidden，不 fetch。 */
+  function swapProvGroups(list, id) {
+    var grps = list.querySelectorAll('[data-provider-grp]');
+    for (var i = 0; i < grps.length; i++) {
+      grps[i].hidden = grps[i].getAttribute('data-provider-grp') !== id;
+    }
+  }
+
+  function applyCloudProvSel(list, id) {
+    if (window.UITabs) window.UITabs.apply(list, id);
+    swapProvGroups(list, id);
+  }
+
+  // 引擎 Tab 的 apply 以 #tab-inference 为根，会把本行 chips 一并置为未选；
+  // 云端面板可见时由 inference.js 调此钩子恢复（幂等、零取数）。
+  window.cloudSyncProvChips = function () {
+    var list = $('cloudModelsList');
+    if (list && _cloudProvSel) applyCloudProvSel(list, _cloudProvSel);
+  };
+
+  var _chipsApi = null;
+  (function registerCloudProvChips() {
+    var list = $('cloudModelsList');
+    if (!list || !window.UITabs) return;
+    _chipsApi = window.UITabs.bind(list, {
+      storageKey: 'iff_cloud_provider',
+      tabs: [],
+      active: null,
+      applyRoot: list,
+      filter: function (id) { return _cloudProvNames.indexOf(id) >= 0; },
+      onPick: function (id) {
+        _cloudProvSel = id;
+        swapProvGroups(list, id);
+      },
+    });
+  })();
 
   /* ══ 手动添加：POST /admin/cloud/providers {name, api_key, openai_base, anthropic_base} ══ */
   window.doCloudAdd = async function () {

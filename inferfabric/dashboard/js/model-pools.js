@@ -293,9 +293,27 @@
       + '</div>';
   }
 
+  // P1a Task 3：路由池 Tab 选中态（模块级 — 跨重建保持；持久化 iff_routing_pool）
+  var _poolSel = null;
+  var _poolNames = [];
+  var _poolTabsApi = null;   // 终审 I2：bind 内部态在重建后 sync 用
+
+  // 默认决胜：首个启用且有候选的池 → 否则首个存在池 → （全未配置）首角色位
+  function poolDefaultSel(pools, order) {
+    for (var i = 0; i < order.length; i++) {
+      var d = pools[order[i]];
+      if (d && d.enabled !== false && (d.candidates || []).length > 0) return order[i];
+    }
+    for (var j = 0; j < order.length; j++) {
+      if (pools[order[j]]) return order[j];
+    }
+    return order.length ? order[0] : null;
+  }
+
   // 四组常驻配置卡：_ROLE_ORDER 固定序四卡 + 额外池追加（R3）。
   // 已配置 → 现 poolCard 全部动作；未配置 → unconfiguredCard（待建）。
-  // 面板只有这一种形态 — 不存在会消失的配置窗口。
+  // P1a：池名页内 Tab —— 每池卡包 mppanel-<pool> tabpanel，选中池唯一可见；
+  // 签名不含 Tab 态（切换走 UITabs.apply 定点翻转，零取数零重建）。
   function cardsHtml(defs, st, rt, catalog) {
     var pools = (defs && defs.pools) || {};
     var stPools = (st && st.pools) || {};
@@ -304,13 +322,36 @@
     Object.keys(pools).forEach(function (n) {
       if (order.indexOf(n) < 0) order.push(n);
     });
+    _poolNames = order.slice();
+    // 选中解析：模块态/存储命中 → 沿用；消失（池删除）→ 默认决胜；
+    // 行内会话锚点卡在未选中池 → 自动切到该池（恢复操作上下文）
+    var stored = _poolSel
+      || (window.UITabs ? window.UITabs.read('iff_routing_pool') : null) || '';
+    var sel = order.indexOf(stored) >= 0 ? stored : poolDefaultSel(pools, order);
+    if (_inline && _inline.pool && order.indexOf(_inline.pool) >= 0
+        && sel !== _inline.pool) {
+      sel = _inline.pool;
+    }
+    _poolSel = sel;
+    var UT = window.UITabs || null;
+    var tabs = order.map(function (n) {
+      // panel 显式覆盖：面板 id 契约为 mppanel-<pool>（无 -panel- 中缀）
+      return { id: n, label: 'fabric-' + n, badge: pools[n] ? null : '未配置',
+               panel: 'mppanel-' + n };
+    });
+    var tablist = (UT && order.length > 1)
+      ? UT.render('routingTabs', '路由池', tabs, sel, 'rpool') : '';
     var cards = order.map(function (name) {
       var def = pools[name];
-      return def
+      var card = def
         ? poolCard(name, def, stPools[name], rtPools[name])
         : unconfiguredCard(name, catalog);
+      return '<div class="pg-panel" role="tabpanel" id="mppanel-' + esc(name) + '"'
+        + ' aria-labelledby="rpool-tab-' + esc(name) + '"'
+        + ' data-tab-id="' + esc(name) + '"'
+        + (name === sel ? '' : ' hidden') + '>' + card + '</div>';
     });
-    return '<div class="mp-cards" id="mpCards">' + cards.join('') + '</div>';
+    return tablist + '<div class="mp-cards" id="mpCards">' + cards.join('') + '</div>';
   }
 
   // A3 错误即导航（UI/UX P1 Task 3）：常驻行动横幅 — toast 即时反馈，
@@ -1167,6 +1208,10 @@
           if (refocus && typeof refocus.focus === 'function') refocus.focus();
         } catch (e3) { /* 元素已消失则放弃 */ }
       }
+      // 终审 I2：cardsHtml 每次重建自行决出 sel（锚点/回退都改写 _poolSel），
+      // bind 内部 state.active 若不同步，`id === state.active` 早退会把
+      // 「点回原池」的首次点击静默丢弃 —— 对齐 inference.js 的 sync 做法
+      if (_poolTabsApi) _poolTabsApi.sync(_poolSel);
       startCountdown();
     } catch (e) {
       _lastSig = null;   // 评审 I5：异常页替换面板 → 失效签名
@@ -2057,9 +2102,29 @@
     box.addEventListener('change', onBoxChange);
     box.addEventListener('click', onBoxClick);
     // A2 目录惰性预热（Task 1 裁决）：鼠标掠过/键盘聚焦面板即拉取，
-    // 用户点开下拉前选项已就绪 — 普通渲染/轮询不产生目录请求
-    box.addEventListener('mouseover', function () { primeInline(); });
-    box.addEventListener('focusin', function () { primeInline(); });
+    // 用户点开下拉前选项已就绪 — 普通渲染/轮询不产生目录请求。
+    // 终审 I3：tab 手势排除 —— 点按/键盘 roving 都会聚焦 tab 按钮，
+    // focusin/mouseover 冒泡到 box，不得触发目录 GET（切 Tab 零网络请求）。
+    function primeGesture(ev) {
+      var t = ev && ev.target;
+      if (t && typeof t.closest === 'function' && t.closest('[role="tab"]')) return;
+      primeInline();
+    }
+    box.addEventListener('mouseover', primeGesture);
+    box.addEventListener('focusin', primeGesture);
+    // P1a Task 3：路由池 Tab 交互。委托必须在稳定根（cardsHtml 每次重建
+    // 重写 innerHTML，绑在 Tab 栏自身会随重建丢失）；applyRoot = box 只翻转
+    // 本面板内 [role=tab]/[role=tabpanel]（视图切换按钮是 aria-pressed，不受
+    // 影响）。切换零取数零重建（sig 不含 Tab 态）。
+    if (window.UITabs) {
+      _poolTabsApi = window.UITabs.bind(box, {
+        storageKey: 'iff_routing_pool',
+        tabs: [],
+        active: null,
+        applyRoot: box,
+        onPick: function (id) { _poolSel = id; },
+      });
+    }
   }
 
   /* ── B4 键盘流（UI/UX P2 Task 4）：E 进编辑 / Esc 分级退出 ──
