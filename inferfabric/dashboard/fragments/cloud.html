@@ -1,41 +1,7 @@
 <section class="view-sub" data-sub="cloud" id="tab-cloud">
-
-  <!-- 预设厂商：9 预设网格 + 内联 API Key 表单（cloud.js 按 id 填充） -->
-  <div class="if-card" id="cpPresetCard">
-    <div class="if-card-hdr">
-      <span class="if-card-title">预设厂商</span>
-      <span class="if-card-sub">点击预设展开 Key 配置，再次点击取消</span>
-    </div>
-    <div class="if-card-body">
-      <div class="cp-grid" id="presetGrid">
-        <div class="skeleton"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
-      </div>
-      <!-- 内联 API Key 表单（选中预设后由 cloud.js 展开） -->
-      <div class="cp-preset-form" id="presetForm" style="display:none">
-        <div class="cp-form-row">
-          <span class="cp-form-label">已选预设</span>
-          <span class="cp-form-value" id="presetSelected"></span>
-        </div>
-        <div class="if-form-row">
-          <label class="if-field-label" for="cpPresetApiKey">API Key</label>
-          <input class="if-field-input mono" id="cpPresetApiKey" type="password"
-                 placeholder="填入后保存" autocomplete="off" spellcheck="false">
-          <p class="if-field-hint" id="presetEnvHint"></p>
-        </div>
-        <div class="cp-test-result stale" id="cpPresetTestResult">先点「测试」验证 Key 与连接，通过后方可添加</div>
-        <div class="cp-form-actions">
-          <button type="button" class="btn btn-sec btn-sm" data-action="preset-cancel">取消</button>
-          <button type="button" class="btn btn-sec btn-sm" data-action="preset-test">测试</button>
-          <button type="button" class="btn btn-pri btn-sm" data-action="preset-add" disabled title="请先测试并通过">添加 Provider</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Provider 表：行内 测试 / 发现 / 删除（事件委托 data-action + data-provider） -->
   <div class="if-card" id="cpProvCard">
     <div class="if-card-hdr">
-      <span class="if-card-title">云端 Provider</span>
+      <span class="if-card-title">云端厂商</span>
       <span class="if-card-sub">已配置厂商与发现模型</span>
       <div class="cp-card-tools">
         <button type="button" class="btn btn-sec btn-sm" data-action="provider-discover">发现全部</button>
@@ -61,53 +27,82 @@
           </tbody>
         </table>
       </div>
+      <!-- 不放在七列表格内：策展内容不应继承表格的固有宽度。 -->
+      <div id="cpModelPanel" hidden></div>
     </div>
   </div>
 
-  <!-- 手动配置表单（E2-B2：可路由模型清单已迁模型页·云端模型组 — 本页只管"连接"） -->
-  <div class="if-grid">
-    <div class="col-12">
-      <div class="if-card" id="cpManualCard">
-        <div class="if-card-hdr">
-          <span class="if-card-title">手动配置 Provider</span>
-          <span class="if-card-sub">自定义 / 中转站</span>
+  <details class="cp-add-options" id="cpAddOptions">
+    <summary>添加厂商</summary>
+    <div class="if-card" id="cpPresetCard">
+      <div class="if-card-hdr">
+        <span class="if-card-title">预设厂商</span>
+        <span class="if-card-sub">选择预设后测试连接</span>
+      </div>
+      <div class="if-card-body">
+        <div class="cp-grid" id="presetGrid">
+          <div class="skeleton"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
         </div>
-        <div class="if-card-body">
-          <div class="if-form-row">
-            <label class="if-field-label" for="cpName">Provider 名称</label>
-            <input class="if-field-input mono" id="cpName" type="text"
-                   placeholder="如 my-relay" autocomplete="off" spellcheck="false">
+        <div class="cp-preset-form" id="presetForm" style="display:none">
+          <div class="cp-form-row">
+            <span class="cp-form-label">已选预设</span>
+            <span class="cp-form-value" id="presetSelected"></span>
           </div>
           <div class="if-form-row">
-            <label class="if-field-label" for="cpApiKey">API Key</label>
-            <input class="if-field-input mono" id="cpApiKey" type="password"
-                   placeholder="留空则仅引用 ENV 变量" autocomplete="off" spellcheck="false">
-            <p class="if-field-hint">留空表示引用环境变量（形如 IFF_MY_RELAY_KEY）。</p>
+            <label class="if-field-label" for="cpPresetApiKey">API Key</label>
+            <input class="if-field-input mono" id="cpPresetApiKey" type="password"
+                   placeholder="填入后保存" autocomplete="off" spellcheck="false" aria-describedby="cpPresetTestResult">
+            <p class="if-field-hint" id="presetEnvHint"></p>
+            <div class="cp-test-result stale" id="cpPresetTestResult" role="status">先点「测试」验证 Key 与连接，通过后方可添加</div>
           </div>
-          <div class="if-form-row">
-            <label class="if-field-label" for="cpOpenaiBase">OpenAI Base URL</label>
-            <input class="if-field-input mono" id="cpOpenaiBase" type="text"
-                   placeholder="https://…/v1" autocomplete="off" spellcheck="false">
+          <div class="cp-form-actions">
+            <button type="button" class="btn btn-sec btn-sm" data-action="preset-cancel">取消</button>
+            <button type="button" class="btn btn-sec btn-sm" data-action="preset-test">测试</button>
+            <button type="button" class="btn btn-pri btn-sm" data-action="preset-add" disabled title="请先测试并通过">添加 Provider</button>
           </div>
-          <div class="if-form-row">
-            <label class="if-field-label" for="cpAnthropicBase">Anthropic Base URL</label>
-            <input class="if-field-input mono" id="cpAnthropicBase" type="text"
-                   placeholder="https://…/v1" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="if-form-row">
-            <label class="if-field-label" for="cpProbeModel">探测模型</label>
-            <input class="if-field-input mono" id="cpProbeModel" type="text"
-                   placeholder="可选，如 glm-5.3-flash" autocomplete="off" spellcheck="false">
-            <p class="if-field-hint">留空仅校验连接；填写后发 1-token 真实生成，验证该模型确实可用。</p>
-          </div>
-          <div class="cp-test-result stale" id="cpManualTestResult">先点「测试连接」，通过后方可添加</div>
-        </div>
-        <div class="if-card-actions">
-          <button type="button" class="btn btn-sec btn-sm" data-action="manual-test">测试连接</button>
-          <button type="button" class="btn btn-pri btn-sm" data-action="manual-add" disabled title="请先测试连接并通过">添加 Provider</button>
         </div>
       </div>
     </div>
-  </div>
 
+    <div class="if-card" id="cpManualCard">
+      <div class="if-card-hdr">
+        <span class="if-card-title">手动配置厂商</span>
+        <span class="if-card-sub">自定义 / 中转站</span>
+      </div>
+      <div class="if-card-body">
+        <div class="if-form-row">
+          <label class="if-field-label" for="cpName">Provider 名称</label>
+          <input class="if-field-input mono" id="cpName" type="text"
+                 placeholder="如 my-relay" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="if-form-row">
+          <label class="if-field-label" for="cpApiKey">API Key</label>
+          <input class="if-field-input mono" id="cpApiKey" type="password"
+                 placeholder="留空则仅引用 ENV 变量" autocomplete="off" spellcheck="false">
+          <p class="if-field-hint">留空表示引用环境变量（形如 IFF_MY_RELAY_KEY）。</p>
+        </div>
+        <div class="if-form-row">
+          <label class="if-field-label" for="cpOpenaiBase">OpenAI Base URL</label>
+          <input class="if-field-input mono" id="cpOpenaiBase" type="text"
+                 placeholder="https://…/v1" autocomplete="off" spellcheck="false" aria-describedby="cpManualTestResult">
+        </div>
+        <div class="if-form-row">
+          <label class="if-field-label" for="cpAnthropicBase">Anthropic Base URL</label>
+          <input class="if-field-input mono" id="cpAnthropicBase" type="text"
+                 placeholder="https://…" autocomplete="off" spellcheck="false" aria-describedby="cpManualTestResult">
+          <div class="cp-test-result stale" id="cpManualTestResult" role="status">先点「测试连接」，通过后方可添加</div>
+        </div>
+        <div class="if-form-row">
+          <label class="if-field-label" for="cpProbeModel">探测模型</label>
+          <input class="if-field-input mono" id="cpProbeModel" type="text"
+                 placeholder="可选，如 glm-5.3-flash" autocomplete="off" spellcheck="false">
+          <p class="if-field-hint">留空仅校验连接；填写后发 1-token 真实生成，验证该模型确实可用。</p>
+        </div>
+      </div>
+      <div class="if-card-actions">
+        <button type="button" class="btn btn-sec btn-sm" data-action="manual-test">测试连接</button>
+        <button type="button" class="btn btn-pri btn-sm" data-action="manual-add" disabled title="请先测试连接并通过">添加 Provider</button>
+      </div>
+    </div>
+  </details>
 </section>

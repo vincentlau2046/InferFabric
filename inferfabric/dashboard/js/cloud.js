@@ -338,7 +338,7 @@
     var isOpen = _openProvider === p.name;
     var modelsBtn =
       '<button type="button" class="btn btn-sec btn-sm" data-action="provider-models" data-provider="' + nameAttr + '"' +
-        ' aria-expanded="' + (isOpen ? 'true' : 'false') + '">模型</button>';
+        ' aria-controls="cpModelPanel" aria-expanded="' + (isOpen ? 'true' : 'false') + '">模型</button>';
     var opsHtml =
       '<div class="cp-ops">' +
         '<button type="button" class="btn btn-sec btn-sm" data-action="provider-test" data-provider="' + nameAttr + '"' +
@@ -404,14 +404,9 @@
           '<div class="if-empty">暂无 Provider — 使用预设或手动配置添加</div></td></tr>';
         _openProvider = null;
       } else {
-        // 行序重排后一次渲染：provider 行 + （若打开）紧邻其后的策展面板行
-        var rows = '';
-        _providers.forEach(function (p) {
-          rows += providerRow(p);
-          if (_openProvider === p.name) rows += renderModelPanelRow(p.name);
-        });
-        tbody.innerHTML = rows;
+        tbody.innerHTML = _providers.map(providerRow).join('');
       }
+      renderOpenModelPanel();
       // E2-B2：已入池提示数据源（与 provider 数据同轮取；失败静默 → 空索引）
       try {
         var pres = await fetch('/admin/model-pools', { headers: UI.adminHeaders() });
@@ -431,24 +426,22 @@
     }
   }
 
-  function renderModelPanelRow(providerName) {
-    var p = null;
-    for (var i = 0; i < _providers.length; i++) {
-      if (_providers[i].name === providerName) { p = _providers[i]; break; }
-    }
-    if (!p) return '';
-    var panel = renderModelPanel(p);
-    return '<tr class="cpm-tr"><td colspan="7">' + panel + '</td></tr>';
+  function renderOpenModelPanel() {
+    var host = $('cpModelPanel');
+    if (!host) return;
+    var p = _openProvider ? findProvider(_openProvider) : null;
+    host.innerHTML = p ? renderModelPanel(p) : '';
+    host.hidden = !p;
   }
 
-  /* ══ 模型策展面板（行下内联展开，一次一个） ══
+  /* ══ 模型策展面板（表格外全宽，一次只开一个） ══
    * 三段：发现候选（checkbox 勾选=可路由）/ 已声明（spec 可移除）/ 添加模型。
    * footer 诚实注脚：未勾选的候选 → 显式 404 不兜底。 */
   function renderModelPanel(p) {
     var nameAttr = esc(p.name);
     var cands = p.candidates || [];
     var enabled = (p.enabled_models || []).slice();
-    var enableSet = {};
+    var enableSet = Object.create(null);
     enabled.forEach(function (m) { enableSet[m] = true; });
     var specs = p.model_specs || [];
 
@@ -476,8 +469,7 @@
     } else {
       var rcaps = p.routable_caps || {};
       candHtml = cands.map(function (mid) {
-        var checked = !!enableSet[mid];
-        var chips = availabilityChips(p);
+        var checked = Object.prototype.hasOwnProperty.call(enableSet, mid);
         // 已入注册表（可路由）的候选才给打标入口 — 打标即声明（创建 spec，
         // 恒可路由），未勾选候选不给，避免「只是想标注」意外放行路由
         // provider 传原始名 — _capChip 内只 esc 一次（nameAttr 已 esc，
@@ -491,15 +483,13 @@
             ' title="编辑模型属性（上下文 / 输出上限 / 价格 / 视觉声明）">属性</button>'
           : '';
         var aliasBtn = rcaps[mid] ? aliasEntry(mid) : '';
-        return '<label class="cpm-item" data-action="cpm-toggle" data-provider="' + nameAttr + '" data-model="' + esc(mid) + '">' +
-          '<input type="checkbox" class="cpm-check" ' + (checked ? 'checked' : '') + ' aria-label="' + esc(mid) + '">' +
-          '<span class="cpm-id mono">' + esc(mid) + '</span>' +
-          '<span class="cpm-src">发现</span>' +
-          capBtns +
-          attrsBtn +
-          aliasBtn +
-          chips +
-        '</label>';
+        return '<div class="cpm-item">' +
+          '<label class="cpm-identity" data-action="cpm-toggle" data-provider="' + nameAttr + '" data-model="' + esc(mid) + '">' +
+            '<input type="checkbox" class="cpm-check" ' + (checked ? 'checked' : '') + ' aria-label="' + esc(mid) + '">' +
+            '<span class="cpm-id mono">' + esc(mid) + '</span>' +
+          '</label>' +
+          (capBtns || attrsBtn || aliasBtn ? '<div class="cpm-ops">' + capBtns + attrsBtn + aliasBtn + '</div>' : '') +
+        '</div>';
       }).join('');
     }
 
@@ -511,15 +501,14 @@
       specHtml = specs.map(function (s) {
         var label = s.manual ? '手填' : '配置声明';
         return '<div class="cpm-item">' +
-          '<span class="cpm-check-ph" aria-hidden="true"></span>' +
           '<span class="cpm-id mono">' + esc(s.id) + '</span>' +
-          '<span class="cpm-src">' + label + '</span>' +
-          capChips(p.name, s.id, s.supports_vision) +
-          '<span class="cpm-ops">' +
+          '<div class="cpm-ops">' +
+            '<span class="cpm-src">' + label + '</span>' +
+            capChips(p.name, s.id, s.supports_vision) +
             '<button type="button" class="btn btn-sec btn-xs" data-action="cpm-attrs" data-provider="' + nameAttr + '" data-model="' + esc(s.id) + '">属性</button>' +
             aliasEntry(s.id) +
             '<button type="button" class="btn btn-danger btn-xs" data-action="cpm-remove" data-provider="' + nameAttr + '" data-model="' + esc(s.id) + '">移除</button>' +
-          '</span>' +
+          '</div>' +
         '</div>';
       }).join('');
     }
@@ -531,14 +520,16 @@
     return '' +
       '<div class="cpm" data-provider="' + nameAttr + '">' +
         '<div class="cpm-hdr">' +
-          '<span class="cpm-title">模型管理</span>' +
+          '<span class="cpm-title" tabindex="-1">模型管理：' + nameAttr + '</span>' +
           '<span class="cpm-status">可路由 <b class="num">' + UI.fmtNum(p.routable_count || 0) + '</b>' +
             ' · 候选 <b class="num">' + UI.fmtNum(cands.length) + '</b></span>' +
           refreshBtn +
+          '<button type="button" class="btn btn-sec btn-sm" data-action="provider-models" data-provider="' + nameAttr + '">关闭</button>' +
         '</div>' +
         '<div class="cpm-cols">' +
           '<section class="cpm-sec">' +
-            '<div class="cpm-sec-hdr">发现候选 <span class="cpm-hint">勾选 = 可路由</span></div>' +
+            '<div class="cpm-sec-hdr">发现候选 <span class="cpm-hint">勾选后可路由</span>' +
+              availabilityChips(p) + '</div>' +
             '<div class="cpm-list">' + candHtml + '</div>' +
           '</section>' +
           '<section class="cpm-sec">' +
@@ -599,9 +590,20 @@
 
   /* ══ 面板开关：provider-models 按钮 ══ */
   function cloudToggleModels(provider) {
-    if (!provider) return;
+    if (!provider || !findProvider(provider)) return;
     _openProvider = (_openProvider === provider) ? null : provider;
-    cloudLoadProviders();
+    renderOpenModelPanel();
+    var tbody = $('provTbody');
+    var controls = tbody ? tbody.querySelectorAll('[data-action="provider-models"]') : [];
+    var trigger = null;
+    for (var i = 0; i < controls.length; i++) {
+      var key = controls[i].getAttribute('data-provider');
+      controls[i].setAttribute('aria-expanded', key === _openProvider ? 'true' : 'false');
+      if (key === provider) trigger = controls[i];
+    }
+    var panel = $('cpModelPanel');
+    var dest = _openProvider ? panel && panel.querySelector('.cpm-title') : trigger;
+    if (dest) dest.focus();
   }
 
   /* ══ 策展动作：POST /admin/cloud/provider-models ══ */

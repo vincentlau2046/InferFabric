@@ -1490,50 +1490,41 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 }
 .cp-model-prov { color: var(--ink-3); font-size: 11px; margin-left: auto; }
 
-/* ── v6.1 模型策展面板（行下内联展开） ───────────────────────────
- * 主题：勾选 = 所有权（铜色），未启用 = 静音 ink-3。
- * 面板挂在 <tr class=cpm-tr><td colspan=6>，内部 .cpm 视为浮动卡片。 */
-.cpm-tr > td {
-  padding: 0 !important;
-  border-top: none;
-  background: var(--bg);
-}
+/* ── 配置页模型策展：独立于七列表格，先读身份，再看操作 ─────── */
+#cpModelPanel { min-width: 0; }
+#tab-cloud .if-card-hdr { flex-wrap: wrap; }
+#tab-cloud .if-card-title { flex: 0 0 auto; }
+#tab-cloud .if-card-sub { overflow-wrap: anywhere; }
+.cp-card-tools, .cp-form-actions { flex-wrap: wrap; }
+.cp-add-options > summary { padding: var(--sp-1); color: var(--accent-strong); cursor: pointer; }
+.cp-add-options > .if-card { margin-top: var(--sp-1); }
 .cpm {
-  margin: 0 var(--sp-2) var(--sp-2);
+  container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
 .cpm-hdr {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   padding: var(--sp-1) var(--sp-2);
   border-bottom: 1px solid var(--border);
 }
-.cpm-title { font-size: var(--fs-title); font-weight: 600; }
+.cpm-title { flex: 1 1 13em; font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; }
 .cpm-status {
-  margin-left: auto;
   font-size: var(--fs-table);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 .cpm-status b { color: var(--ink); }
-.cpm-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-}
-@media (max-width: 900px) {
-  .cpm-cols { grid-template-columns: 1fr; }
-}
-.cpm-sec {
-  padding: var(--sp-2);
-  min-width: 0;
-}
-.cpm-sec + .cpm-sec { border-left: 1px solid var(--border); }
-@media (max-width: 900px) {
-  .cpm-sec + .cpm-sec { border-left: none; border-top: 1px solid var(--border); }
+.cpm-cols { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cpm-sec { padding: var(--sp-2); min-width: 0; }
+.cpm-sec + .cpm-sec { border-top: 1px solid var(--border); }
+@container (min-width: 650px) {
+  .cpm-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cpm-sec + .cpm-sec { border-top: 0; border-left: 1px solid var(--border); }
 }
 .cpm-sec-hdr {
   font-size: var(--fs-table);
@@ -1566,6 +1557,39 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   white-space: nowrap;
 }
 .cpm-item:hover { background: var(--surface-2); }
+.cpm-sec-hdr { flex-wrap: wrap; }
+.cpm-sec-hdr .cpm-chips { display: flex; flex-wrap: wrap; margin: 0; }
+.cpm .cpm-list { grid-template-columns: minmax(0, 1fr); max-height: min(45vh, 26rem); }
+.cpm .cpm-item {
+  display: grid;
+  align-items: start;
+  max-width: none;
+  min-width: 0;
+  cursor: default;
+  white-space: normal;
+  border: 1px solid var(--border);
+}
+.cpm-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-1);
+  min-width: 0;
+  cursor: pointer;
+}
+.cpm-identity input { margin-top: .2em; }
+.cpm .cpm-id { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.cpm .cpm-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin-left: 0;
+}
+.cpm .cpm-alias-badge { max-width: 100%; overflow-wrap: anywhere; }
+.cpm .cpm-add { flex-wrap: wrap; }
+.cpm .cpm-add-input { min-width: min(120px, 100%); }
 /* #103：云端模型身份行 —— ID 独占名称行（可省略），池归属/协议证据收进
  * <details> 详情（键盘可达、读屏取完整值）。整张厂商卡全宽，两列模型
  * 各自拿到约半幅宽，不再出现「274px 的 ID 塞 124px 单元格」。 */
@@ -1838,6 +1862,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .if-topbar-right { gap: 2px; }
   .if-mode { padding: 3px 6px; }
   #anomTable th, #anomTable td, .ov-anom th, .ov-anom td { padding-inline: 4px; }
+  #cpProvCard, .cpm-hdr, .cpm-sec { padding-inline: var(--sp-0); }
 }
 
 /* v6.0: 延迟趋势双卡 — 卡头双段控件间距（latwin + latq 同处控制条卡头） */
