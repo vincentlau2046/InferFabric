@@ -369,6 +369,10 @@
     function fail(msg) {
       tbody.innerHTML = '<tr class="cp-row-loading"><td colspan="7">' +
         '<div class="if-empty">加载失败 · ' + esc(msg) + '</div></td></tr>';
+      // 刷新失败：表格外的策展面板不得带着旧清单继续可写（勾选/打标/移除
+      // 都会基于过期数据发 POST）。收起并清空，下一次成功刷新后可再展开。
+      _openProvider = null;
+      renderOpenModelPanel();
     }
     // 首次加载（无缓存）→ skeleton（spec §5 全 TAB 骨架；重取不闪）
     if (!_providers.length) providerSkeleton();
