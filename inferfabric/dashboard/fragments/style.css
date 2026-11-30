@@ -1124,6 +1124,36 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .req-tbl [data-col="agent"] .req-clip { max-width: 110px; }
 }
 
+/* 用量：同窗口的 KPI 合为一带，图下可直接读报告桶。 */
+#tab-usage .if-card-hdr { flex-wrap: wrap; }
+#tab-usage .if-card-title { flex: 0 0 auto; }
+#tab-usage .if-card-sub { overflow-wrap: anywhere; }
+.use-window { justify-content: space-between; }
+.use-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.use-seg-btn { border: 0; background: transparent; color: var(--ink-2); font-size: var(--fs-table); padding: 4px 10px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
+.use-seg-btn.on { background: var(--accent); color: var(--accent-ink); }
+.use-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--border);
+}
+.use-kpis > div { min-width: 0; padding: var(--sp-1) var(--sp-2); background: var(--surface); overflow-wrap: anywhere; }
+.use-kpis dt { font-size: var(--fs-table); color: var(--ink-2); }
+.use-kpis dd { margin: 0; }
+.use-kpi-val { font-size: var(--fs-lg); font-weight: 600; }
+.use-kpi-sub { font-size: var(--fs-table); font-weight: 400; color: var(--ink-3); }
+.use-kpi-val .use-kpi-sub { display: block; }
+.use-badge-warn { font-size: var(--fs-table); color: var(--warn); }
+#useTrendValues summary { color: var(--accent-strong); cursor: pointer; padding-block: var(--sp-1); }
+#useTrendValues caption { padding: var(--sp-1); text-align: start; }
+#useTrendRows th[scope="row"] { position: static; }
+.if-table td.use-model-identity { white-space: normal; overflow-wrap: anywhere; }
+.use-model-name { display: block; width: min(18em, 29vw); font-weight: 600; }
+
 /* KPI 六联网格：2 行 × 3 列（窄卡内不再挤溢出） */
 .mon-kpi-grid {
   display: grid;

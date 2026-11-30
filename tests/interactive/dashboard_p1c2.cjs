@@ -65,6 +65,27 @@ async function verifyCuration(page) {
   await withinPage(page);
 }
 
+async function verifyUsage(page) {
+  await page.goto(origin+'/#/usage');
+  const models=page.locator('#useModelTable tbody tr');
+  await models.first().waitFor({state:'visible'});
+  assert.equal(await page.locator('#useKpis > div').count(),4);
+  assert.equal(await models.count(),2,'unknown target excluded only from decomposition');
+  const name=models.first().locator('.use-model-name');
+  assert.equal(await name.textContent(),ids[0]);
+  assert.ok(await name.evaluate(el=>el.clientWidth>=36 && el.scrollWidth<=el.clientWidth+1));
+  assert.match(await models.first().textContent(),/云端 · lab-a.*未计价/);
+  assert.match(await models.last().textContent(),/¥0/);
+  assert.match(await page.locator('#useKpiCost').textContent(),/下界/);
+  assert.match(await page.locator('#useTrendNote').textContent(),/另有 1 请求/);
+  const details=page.locator('#useTrendValues summary');
+  await details.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#useTrendValues[open] tbody').waitFor({state:'visible'});
+  assert.deepEqual(await page.locator('#useTrendRows td').allTextContents(),['7','4','1']);
+  await withinPage(page);
+}
+
 (async()=>{
   const extra=(process.env.IFF_CHROMIUM_ARGS||'').trim().split(/\s+/).filter(Boolean);
   const browser=await chromium.launch({executablePath:process.env.IFF_CHROMIUM_BIN||undefined,headless:true,args:['--disable-background-networking',...extra]});
@@ -83,8 +104,9 @@ async function verifyCuration(page) {
         page.setDefaultTimeout(7000);
         page.on('pageerror',e=>violations.push(e.message));
         await verifyCuration(page);
+        await verifyUsage(page);
         assert.deepEqual(violations,[]);
-        console.log(`PASS ${outer}px ${theme} ${scale*100}% config curation`);
+        console.log(`PASS ${outer}px ${theme} ${scale*100}% curation + usage`);
       } catch(e) {
         throw new Error(`${outer}px ${theme} ${scale*100}%: ${e.message}`);
       } finally { await ctx.close(); }

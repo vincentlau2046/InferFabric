@@ -257,32 +257,41 @@
     if (_charts.trend == null) _charts.trend = window.IFCharts.create('useTrendChart');
     if (note) note.innerHTML = '';
     var series = (_report && _report.series) || [];
-    var cats = [], local = [], cloud = [];
+    var cats = [], local = [], cloud = [], unknown = [];
     var unkReq = 0, unkTok = 0;
     var acc = function (b) {
       var lo = (b && b.local) || {}, cl = (b && b.cloud) || {}, uk = (b && b.unknown) || {};
       unkReq += uk.requests || 0;
       unkTok += uk.tokens_in || 0;
-      return [lo.requests || 0, cl.requests || 0];
+      return [lo.requests || 0, cl.requests || 0, uk.requests || 0];
     };
     if (_win === '7d') {
       for (var i = 0; i < series.length; i += 4) {
         var grp = series.slice(i, i + 4);
-        var lr = 0, cr = 0;
+        var lr = 0, cr = 0, ur = 0;
         for (var k = 0; k < grp.length; k++) {
-          var v = acc(grp[k]); lr += v[0]; cr += v[1];
+          var v = acc(grp[k]); lr += v[0]; cr += v[1]; ur += v[2];
         }
         cats.push(dayLabel(grp[0] && grp[0].bucket_start));
-        local.push(lr); cloud.push(cr);
+        local.push(lr); cloud.push(cr); unknown.push(ur);
       }
     } else {
       for (var j = 0; j < series.length; j++) {
         var b = series[j] || {};
         var v2 = acc(b);
         cats.push(timeLabel(b.bucket_start, _win));
-        local.push(v2[0]); cloud.push(v2[1]);
+        local.push(v2[0]); cloud.push(v2[1]); unknown.push(v2[2]);
       }
     }
+    var text = $('useTrendValues'), rows = $('useTrendRows');
+    var hasBuckets = !!(_report && !_error && cats.length);
+    if (text) text.hidden = !hasBuckets;
+    if (rows) rows.innerHTML = hasBuckets ? cats.map(function (label, idx) {
+      return '<tr><th scope="row">' + escHtml(label) + '</th>' +
+        '<td class="mono num">' + fmtNum(local[idx]) + '</td>' +
+        '<td class="mono num">' + fmtNum(cloud[idx]) + '</td>' +
+        '<td class="mono num">' + fmtNum(unknown[idx]) + '</td></tr>';
+    }).join('') : '';
     if (_error) {
       // 终审 I2：取数失败 → 清空旧图数据，错误入 note（不误标「暂无请求」）
       if (emptyEl) emptyEl.style.display = 'none';
@@ -343,8 +352,9 @@
       var cost = (m.cost_estimate != null)
         ? fmtYuan(m.cost_estimate) + (m.cost_coverage === 'partial' ? '（下界）' : '')
         : '未计价';
-      rows += '<tr><td>' + escHtml(m.model || '—') + '</td>' +
-        '<td>' + pos + '</td>' +
+      rows += '<tr><td class="use-model-identity">' +
+        '<span class="use-model-name mono">' + escHtml(m.model || '—') + '</span>' +
+        '<span class="if-field-hint">' + pos + '</span></td>' +
         '<td class="mono num">' + escHtml(share) + '</td>' +
         '<td class="mono num">' + fmtNum(m.tokens_in) + ' / ' + fmtNum(m.tokens_out) + '</td>' +
         '<td class="mono num">' + fmtNum(m.requests) + '</td>' +
@@ -352,8 +362,8 @@
         '<td class="mono num">' + escHtml(fmtMs(m.p50_ttft_ms)) + '</td>' +
         '<td class="mono num">' + escHtml(fmtMs(m.p95_ttft_ms)) + '</td></tr>';
     }
-    el.innerHTML = '<div class="cp-table-wrap"><table class="if-table mon-tbl">' +
-      '<thead><tr><th>模型</th><th>位置</th><th class="num">份额</th>' +
+    el.innerHTML = '<div class="cp-table-wrap" tabindex="0" role="region" aria-label="模型分解表"><table class="if-table mon-tbl">' +
+      '<thead><tr><th scope="col">模型 / 位置</th><th class="num">份额</th>' +
       '<th class="num">Tokens in/out</th><th class="num">请求</th>' +
       '<th class="num">估算成本</th><th class="num">TTFT P50</th><th class="num">P95</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';

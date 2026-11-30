@@ -209,6 +209,7 @@ async function run() {
     kpiCache: el('useKpiCache').innerHTML,
     kpiCacheLabel: el('useKpiCacheLbl') ? el('useKpiCacheLbl').textContent : '',
     trendNote: el('useTrendNote').innerHTML,
+    trendValues: el('useTrendRows').innerHTML,
     trendEmpty: el('useTrendEmpty').style.display,
     modelTable: el('useModelTable').innerHTML,
     agentTable: el('useAgentTable').innerHTML,
@@ -590,6 +591,10 @@ def test_unknown_overlay_note_not_a_series(tmp_path):
     names = [s["name"] for s in updates[-1]["patch"]["series"]]
     assert "unknown" not in names and "未知" not in names
     assert "2" in out["trendNote"]
+    # 文本读数与同一图桶共用数组；未知归属有文本读数但不是图系列。
+    assert '>' + str(updates[-1]["patch"]["xAxis"]["data"][0]) + '<' in out["trendValues"]
+    for n in (6, 0, 2):
+        assert f'class="mono num">{n}</td>' in out["trendValues"]
 
 
 # ── 模型 / 客户端分解 ────────────────────────────────────────────
