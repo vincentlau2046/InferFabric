@@ -47,3 +47,33 @@ class TestConnectRows:
         assert "#connStatusCard .if-card-hdr" in block, "≤720 接入卡头须允许折行"
         assert "#connStatusCard .if-card-hdr .if-card-sub" in block, \
             "≤720 说明须独占次行（标题不再一字一行）"
+
+class TestRoutingPools:
+    POOLS_JS = DASH / "js" / "model-pools.js"
+
+    def test_mp_cards_single_column(self):
+        css = _css()
+        m = re.search(r"\.mp-cards\s*\{([^}]*)\}", css)
+        assert m, "缺 .mp-cards 规则"
+        assert "grid-template-columns: 1fr" in m.group(1), "单池视图须单列全宽"
+        assert "repeat(2" not in m.group(1), "不得固定 2 列（右半永久空白）"
+
+    def test_candidate_ops_pinned_bottom(self):
+        css = _css()
+        ops = re.search(r"\.mp-cand-ops\s*\{([^}]*)\}", css)
+        assert ops, "缺 .mp-cand-ops 规则"
+        assert "margin-top: auto" in ops.group(1), "并排候选操作行须底钉对齐"
+
+    def test_cand_target_two_segment(self):
+        js = self.POOLS_JS.read_text(encoding="utf-8")
+        assert "function candTargetHtml" in js
+        assert "mp-cand-prov" in js and "mp-cand-name" in js
+        assert "candTargetHtml(c.target)" in js, "候选目标名走两段式渲染"
+        css = _css()
+        assert ".mp-cand-prov" in css and ".mp-cand-name" in css
+
+    def test_beam_quiet(self):
+        css = _css()
+        m = re.search(r"\.mp-beam\s*\{([^}]*)\}", css)
+        assert m and "height: 2px" in m.group(1), "beam 降为 2px 细线"
+        assert "55%" in css, "beam 渐变降饱和（accent 55% mix）"

@@ -1906,7 +1906,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    钮 disabled（affordance）。面板 .mp-params = 头部『高级』展开的
    池参数区；.mp-add-row = 候选链下方的新增候选下拉行。 */
 .mp-cand-ops { display: flex; gap: 4px; align-items: center;
-  padding-left: calc(10px + var(--sp-1)); }
+  padding-left: calc(10px + var(--sp-1));   /* P1c-1：并排候选卡等高 → 操作行钉底（底边对齐） */
+  margin-top: auto;
+}
 .mp-cand-op {
   width: 24px; height: 22px; padding: 0; font-size: 12px; line-height: 1;
   flex: none;
@@ -1940,6 +1942,10 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    撑高（长名曾让同行候选行 +N 行 → 后续 ops 行漂移 376px，实测） */
 .mp-cand-target { font-size: var(--fs-table); min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
+/* P1c-1：目标名两段式 —— provider 段弱化小字、模型段主行；同等卡宽下
+   模型本体可读字符更多，截断兜底仍是「完整目标」details（>24 字符） */
+.mp-cand-prov { color: var(--ink-3); font-size: 11px; }
+.mp-cand-name { color: var(--ink); }
 .mp-cand-kind, .mp-cand-pri {
   font-size: 11px; color: var(--ink-2);
   flex: none; white-space: nowrap;
@@ -2000,11 +2006,12 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .mp-tl-probe_start { background: #64d2ff; }
 .mp-tl-probe_pass { background: #30d158; }
 .mp-tl-probe_fail { background: #ff453a; }
-/* C3 活体光带：池顶三态 — flow 流动/ idle 静默/ dark 不可路由虚线 */
-.mp-beam { height: 3px; border-radius: 2px; margin-bottom: var(--sp-2); }
+/* C3 活体光带：池顶三态 — flow 流动/ idle 静默/ dark 不可路由虚线。
+   P1c-1：2px 细线 + 渐变降饱和（accent 55% mix）—— 流光保持语义信号但不抢主体 */
+.mp-beam { height: 2px; border-radius: 1px; margin-bottom: var(--sp-2); }
 .mp-beam-flow {
   background: linear-gradient(90deg, transparent,
-              var(--accent), transparent);
+              color-mix(in srgb, var(--accent) 55%, transparent), transparent);
   background-size: 200% 100%;
   animation: mp-beam-flow 2.4s linear infinite;
 }
@@ -2192,13 +2199,11 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .mp-tree-state-fail { color: var(--crit); border-color: var(--crit); }
 .mp-tree-state-unconfigured { color: var(--ink-2); border-style: dashed; }
 
-/* 四组常驻配置卡：2×2 栅格，窄屏堆叠 */
+/* 池卡片容器（P1c-1）：单列全宽 —— 池页签一次只显示一个池，固定 2 列栅格
+   会让单池卡占左半列、右半永久空白（用户截图实证）；链路树/卡片两视图全宽 */
 .mp-cards {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: grid; grid-template-columns: 1fr;
   gap: var(--sp-2);
-}
-@media (max-width: 900px) {
-  .mp-cards { grid-template-columns: 1fr; }
 }
 .mp-role-desc { font-size: var(--fs-table); color: var(--ink-2); }
 /* 池卡头部：池名独占首行，操作组换行（2026-11-29 用户裁决：池名换行挤压） */
