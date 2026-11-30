@@ -47,6 +47,7 @@
 
 1. **P0 补验与修正：先让身份可读。** 模型列表按容器宽度排版，宽时横放、窄时单列；路由候选给名称独立行，再摆放标签和操作。配置策展面板不借用模型页的网格。先在当前候选观察浏览器断言失败，再验证修复。达标前不打部署 tag、不重启。
 2. **P1a 模型/路由页内 Tab。** 只引入各页自己的选中键；保留六区 hash 路由和旧书签。已有选择优先；组消失回退到确定存在的组；零组显示下一步。选中态、键盘焦点和池编辑草稿在轮询中保持。Tab 支持方向键、Home/End 和可见焦点；`role=tab` 元素提供 `aria-selected` 与 `aria-controls` 指向对应 tabpanel（面板带 `role=tabpanel`），并断言「切分类不发写请求」；切分类不做管理写请求。
+   - ✅ **完成（#105，7.12.28）**：模型页引擎/厂商 Tab + 路由页池名 Tab + 云端厂商 chips，共享 `UITabs` 助手；选中键 `iff_models_tab`/`iff_routing_pool`/`iff_cloud_provider`，存储消失回退默认决胜；`_inline` 锚点池自动切中；切分类零取数零写请求（签名不含 Tab 态）；键盘 roving + `aria-controls`↔`aria-labelledby` idref 闭合；计划 `docs/superpowers/plans/2026-11-30-dashboard-p1a-tabs.md`，门禁 `tests/interactive/dashboard_tabs_p1a.cjs`（pre-Tab RED / 8/8 PASS）。
 3. **P1b 请求工作台 + 共用窄屏壳。** 以请求页做对照样板，纠正标题竖排、表内信息优先级和页面横滚。首屏只突出最常用动作，仍可通过键盘及触屏找到其余选列、过滤和详情。
 4. **P1c 状态、用量、配置。** 按上表逐页交付，以各自的主任务裁剪高度和视觉重量；不因改版新增轮询或改 API。图表按任务选型，颜色不靠排名变化，不用双轴；读数同时提供文本。
 5. **P2 平台监控独立验收。** Apple 走 `device.snapshot` + `capabilities`：已用/物理总量为一条刻度，推理预算是同刻度参考线，不是实时可用量；压力 1/2/3 明示正常/警告/严重，未知不冒认。当前 Apple 适配器不供功耗、温度、时钟或 GPU 利用率。NVIDIA 只画适配器声明且有采样的 VRAM、利用率、板卡功耗等。KV/Token/延迟属于引擎或请求层，不能按 OS 臆断支持与否。
