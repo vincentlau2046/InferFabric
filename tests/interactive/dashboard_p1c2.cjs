@@ -22,7 +22,11 @@ const fixtures = {
   '/api/snapshot':{ts:1,status:{version:'fixture',active_services:[]}, models:[], device:{snapshot:{memory_kind:'vram',memory_used_mb:1024,memory_total_mb:8192},capabilities:{memory:true}}},
   '/admin/cloud/providers':{providers:[provider],models:[]}, '/api/monitor-report':usageReport,
   '/api/anomalies':{events:[]}, '/admin/model-pools':{revision:1,pools:{}},
-  '/admin/packs/status':{packs:[{pack_id:'fixture-failed',status:'failed',stage:'failed',error:'Synthetic download failure',kind:'download',action:'重试下载'}]},
+  '/admin/packs/status':{packs:[
+    {pack_id:'fixture-failed',status:'failed',stage:'failed',error:'Synthetic download failure',kind:'download',action:'重试下载'},
+    {pack_id:'fixture-progress',status:'verifying',stage:'verifying'},
+    {pack_id:'fixture-installed',status:'installed',stage:'installed',install_path:'/fixture/'+'very-long/path/'.repeat(12)},
+  ]},
   '/admin/packs/catalog':{packs:[]}, '/admin/connect/status':{clients:[]},
 };
 
@@ -86,6 +90,34 @@ async function verifyUsage(page) {
   await withinPage(page);
 }
 
+async function verifyStatusAndConnect(page) {
+  await page.goto(origin+'/#/status');
+  const maintenance=page.locator('#sysOpsCard');
+  const reset=maintenance.getByRole('button',{name:'强制重置'});
+  assert.equal(await reset.isVisible(),false);
+  await maintenance.locator('summary').press('Enter');
+  await reset.click({trial:true});
+  await withinPage(page);
+  await page.evaluate(()=>window.ifRouter.navigate('config','connect'));
+  await page.locator('#connExamples').waitFor({state:'visible'});
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{
+    configurable:true,value:{writeText:async t=>{window.fixtureClipboard=t;}}
+  }));
+  await page.locator('[data-copy="connOpenaiExample"]').tap();
+  assert.equal(await page.evaluate(()=>window.fixtureClipboard),origin+'/v1');
+  await page.locator('[data-copy="connAnthropicExample"]').tap();
+  assert.equal(await page.evaluate(()=>window.fixtureClipboard),origin);
+  await withinPage(page);
+  await page.evaluate(()=>window.ifRouter.navigate('config','packs'));
+  const states=page.locator('#pkStatus .pk-status-item');
+  await states.first().waitFor({state:'visible'});
+  assert.match(await states.nth(0).textContent(),/失败.*Synthetic download failure/);
+  assert.match(await states.nth(1).textContent(),/安装中 · 校验中/);
+  assert.match(await states.nth(2).textContent(),/已安装/);
+  await states.nth(0).getByRole('button',{name:'重试'}).click({trial:true});
+  await withinPage(page);
+}
+
 (async()=>{
   const extra=(process.env.IFF_CHROMIUM_ARGS||'').trim().split(/\s+/).filter(Boolean);
   const browser=await chromium.launch({executablePath:process.env.IFF_CHROMIUM_BIN||undefined,headless:true,args:['--disable-background-networking',...extra]});
@@ -105,8 +137,9 @@ async function verifyUsage(page) {
         page.on('pageerror',e=>violations.push(e.message));
         await verifyCuration(page);
         await verifyUsage(page);
+        await verifyStatusAndConnect(page);
         assert.deepEqual(violations,[]);
-        console.log(`PASS ${outer}px ${theme} ${scale*100}% curation + usage`);
+        console.log(`PASS ${outer}px ${theme} ${scale*100}% curation, usage, status, connect and packs`);
       } catch(e) {
         throw new Error(`${outer}px ${theme} ${scale*100}%: ${e.message}`);
       } finally { await ctx.close(); }

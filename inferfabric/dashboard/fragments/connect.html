@@ -13,4 +13,19 @@
     </div>
   </div>
   <div id="connModalHolder"></div>
+  <div class="if-card" id="connExamples">
+    <div class="if-card-hdr"><span class="if-card-title">手动接入</span></div>
+    <p class="if-field-hint">以下地址使用当前控制台的网关地址；只复制 Base URL，不含密钥。</p>
+    <div class="conn-example">
+      <b>OpenAI Base URL</b>
+      <code id="connOpenaiExample">http://127.0.0.1:8999/v1</code>
+      <button type="button" class="btn btn-sec btn-sm" data-action="conn-copy" data-copy="connOpenaiExample" aria-label="复制 OpenAI Base URL">复制</button>
+    </div>
+    <div class="conn-example">
+      <b>Anthropic Base URL</b>
+      <code id="connAnthropicExample">http://127.0.0.1:8999</code>
+      <button type="button" class="btn btn-sec btn-sm" data-action="conn-copy" data-copy="connAnthropicExample" aria-label="复制 Anthropic Base URL">复制</button>
+    </div>
+    <p class="if-field-hint" id="connExampleStatus" role="status"></p>
+  </div>
 </section>

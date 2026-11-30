@@ -227,6 +227,35 @@
     }
   }
 
+  function renderExamples() {
+    var origin = window.location && window.location.origin;
+    if (!origin || !/^https?:\/\//.test(origin)) return;
+    var openai = $('connOpenaiExample'), anthropic = $('connAnthropicExample');
+    if (openai) openai.textContent = origin + '/v1';
+    if (anthropic) anthropic.textContent = origin;
+  }
+
+  async function copyExample(id) {
+    if (id !== 'connOpenaiExample' && id !== 'connAnthropicExample') return;
+    var el = $(id), note = $('connExampleStatus');
+    if (!el || !note) return;
+    try {
+      await navigator.clipboard.writeText(el.textContent);
+      note.textContent = '已复制 Base URL';
+    } catch (_) {
+      var selection = window.getSelection && window.getSelection();
+      if (!selection || !document.createRange) {
+        note.textContent = '剪贴板不可用，请手动复制地址。';
+        return;
+      }
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      note.textContent = '已选中地址，请使用系统复制。';
+    }
+  }
+
   /* ── 事件分派（无 inline onclick） ── */
   document.addEventListener('click', function (ev) {
     var btn = ev.target.closest('[data-action]');
@@ -236,7 +265,9 @@
     if (act === 'conn-rollback') { openModal('rollback', btn.getAttribute('data-client')); return; }
     if (act === 'conn-confirm') { submit(); return; }
     if (act === 'conn-cancel') { closeModal(); return; }
+    if (act === 'conn-copy') { copyExample(btn.getAttribute('data-copy')); }
   });
+  renderExamples();
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' && _modal) closeModal();
   });

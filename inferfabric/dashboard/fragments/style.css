@@ -933,8 +933,28 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .ov-anom .badge svg { width: 12px; height: 12px; }
 
 /* 系统操作：按钮纵向堆叠（col 4 窄卡） */
-.sys-ops { gap: var(--sp-1); }
-.sys-ops .btn { width: 100%; justify-content: flex-start; }
+.status-maintenance { margin-block: var(--sp-2); color: var(--ink-2); }
+.status-maintenance summary { width: fit-content; padding: var(--sp-1); cursor: pointer; }
+.sys-ops { gap: var(--sp-1); padding: var(--sp-1); }
+#tab-status .if-card-hdr, #tab-settings .if-card-hdr, #tab-packs .if-card-hdr { flex-wrap: wrap; }
+#tab-status .if-card-title, #tab-settings .if-card-title, #tab-packs .if-card-title { flex: 0 1 auto; }
+#tab-settings .if-card-sub, #tab-packs .if-card-sub { overflow-wrap: anywhere; }
+.conn-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.conn-example b { grid-column: 1 / -1; }
+#connExampleStatus:empty { display: none; }
+.pk-status-list { list-style: none; padding: 0; margin: 0; }
+.pk-status-item { padding-block: var(--sp-1); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.pk-status-head { justify-content: space-between; }
+.pk-status-item p { margin: 3px 0; }
+.pk-status-item .badge { white-space: normal; }
 
 /* ── 监控 TAB（tab-monitor，纯遥测只读） ──────────────────────── */
 
