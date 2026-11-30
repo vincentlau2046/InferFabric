@@ -195,6 +195,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  /* P1b 护栏：任何子项再宽也不得把页面顶出横向滚动（390px 实测 418>390 的根修） */
+  min-width: 0;
+  overflow: hidden;
 }
 .if-brand-mark {
   display: flex;
@@ -1722,6 +1725,13 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   .req-tbl [data-col="dur"],
   .req-tbl [data-col="cache"],
   .req-tbl [data-col="agent"] { display: none; }
+  /* P1b 顶栏收窄：次要信息让位（同步时间/版本号在状态页仍可读） */
+  #syncMeta, .if-ver { display: none; }
+}
+
+/* P1b 顶栏收窄（极窄）：brand 只留 logo，字标隐藏 */
+@media (max-width: 480px) {
+  .if-brand-mark .if-brand-name { display: none; }
 }
 
 /* v6.0: 延迟趋势双卡 — 卡头双段控件间距（latwin + latq 同处控制条卡头） */
