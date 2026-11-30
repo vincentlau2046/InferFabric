@@ -334,7 +334,9 @@
     _poolSel = sel;
     var UT = window.UITabs || null;
     var tabs = order.map(function (n) {
-      return { id: n, label: 'fabric-' + n, badge: pools[n] ? null : '未配置' };
+      // panel 显式覆盖：面板 id 契约为 mppanel-<pool>（无 -panel- 中缀）
+      return { id: n, label: 'fabric-' + n, badge: pools[n] ? null : '未配置',
+               panel: 'mppanel-' + n };
     });
     var tablist = (UT && order.length > 1)
       ? UT.render('routingTabs', '路由池', tabs, sel, 'rpool') : '';

@@ -1307,7 +1307,8 @@
       html +=
         '<div' + (g.name === _cloudProvSel ? '' : ' hidden') +
           ' data-provider-grp="' + esc(g.name) + '"' +
-          ' id="cloudprov-panel-' + esc(g.name) + '">' +
+          ' id="cloudprov-panel-' + esc(g.name) + '"' +
+          ' aria-labelledby="cloudprov-tab-' + esc(g.name) + '">' +
           '<div class="if-card cp-cloud-grp">' +
             '<div class="if-card-hdr">' +
               '<span class="if-card-title">' + esc(g.name) + '</span>' +

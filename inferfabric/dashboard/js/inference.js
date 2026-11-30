@@ -300,7 +300,7 @@
     var tabs = engines.map(function (e) {
       return { id: e, label: engineLabel(e), badge: byEng[e].length };
     });
-    tabs.push({ id: 'cloud', label: '云端' });
+    tabs.push({ id: 'cloud', label: '云端', panel: 'infCloudGroup' });
 
     // 默认选中：固定序首个含运行/休眠的引擎 → 第一个存在引擎 → cloud
     var def = null;

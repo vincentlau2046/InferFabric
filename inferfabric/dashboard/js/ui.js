@@ -147,7 +147,11 @@
    * render 出 aria 结构；bind 挂 click/键盘（移动即选中，不绕回）；切换只
    * 翻 DOM/持久化，调用方负责面板显隐之外的取数（本助手零 fetch）。 */
   var UITabs = {
-    render: function (listId, label, tabs, active, prefix) {
+    // render(listId, label, tabs, active, prefix[, panelPrefix])
+    // panelPrefix：面板 id 前缀与 tab 前缀不同构时使用（如路由页 tab=rpool-*、
+    // panel=mppanel-*）；单个 tab 亦可用 t.panel 整体覆盖 aria-controls。
+    render: function (listId, label, tabs, active, prefix, panelPrefix) {
+      var pp = panelPrefix || prefix;
       var html = '<div class="pg-tabs" role="tablist" id="' + escHtml(listId) +
         '" aria-label="' + escHtml(label) + '">';
       for (var i = 0; i < tabs.length; i++) {
@@ -155,7 +159,7 @@
         var sel = t.id === active;
         html += '<button type="button" class="pg-tab' + (sel ? ' on' : '') +
           '" role="tab" id="' + escHtml(prefix) + '-tab-' + escHtml(t.id) +
-          '" aria-controls="' + escHtml(prefix) + '-panel-' + escHtml(t.id) +
+          '" aria-controls="' + escHtml(t.panel || (pp + '-panel-' + t.id)) +
           '" aria-selected="' + (sel ? 'true' : 'false') +
           '" tabindex="' + (sel ? '0' : '-1') +
           '" data-tab-id="' + escHtml(t.id) + '"' +
