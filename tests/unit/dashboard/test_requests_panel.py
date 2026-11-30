@@ -131,6 +131,8 @@ const document = {
 };
 const window = {
   addEventListener: (ev, fn) => { if (ev === 'hashchange') hashListener = fn; },
+  // 终审 I1：窄屏有效列集（matchMedia 桩；未设 = 宽屏语义）
+  matchMedia: input.narrow ? () => ({ matches: true, addEventListener: () => {} }) : undefined,
 };
 
 // ── 可编程 fetch：/api/request_log 走脚本队列，/api/anomalies 独立脚本，
@@ -787,3 +789,72 @@ def test_row_expand_refocus_not_fired_without_focused_row(tmp_path):
         "steps": [{"key": {"key": "Enter", "reqId": "iff-1"}}],
     })
     assert not any(rid.startswith("row-") for rid in out["focusLog"]), out["focusLog"]
+
+
+# ── P1b Task 2：窄屏列优先级标注 + 详情行补全 ──────────────────
+# 规格：docs/superpowers/plans/2026-11-30-dashboard-p1b-workbench.md Task 2。
+# 窄屏（≤720px）CSS 按 data-col 隐藏 tokens/dur/cache/agent —— 标注是前提；
+# 被隐藏列的值由详情行兜底（详情行恒含完整模型名 + Tokens/耗时/缓存）。
+
+class TestColumnPriorityP1b:
+    def test_th_td_carry_data_col(self, tmp_path):
+        out = _run_harness(tmp_path, {"hash": "#/requests",
+                                      "responses": [_RESP_OK], "steps": []})
+        html = out["tableHTML"]
+        for col in ("time", "status", "model", "agent", "tokens", "dur", "cache"):
+            assert f'<th data-col="{col}">' in html, f"表头缺 data-col={col}"
+            assert f'data-col="{col}"' in html.split("<tbody>")[1], \
+                f"行单元格缺 data-col={col}"
+
+    def test_detail_row_carries_full_identity_and_metrics(self, tmp_path):
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK],
+            "steps": [{"expand": "iff-1"}],
+        })
+        html = out["tableHTML"]
+        assert "req-detail" in html, "展开后应有详情行"
+        # 完整模型名（截断列的唯一完整值去处）
+        assert "模型 <b>m1</b>" in html
+        # 耗时 / Tokens / 缓存（_log_row: in=100 out=20 cached=50 dur=900ms）
+        assert "900ms" in html
+        assert "100 / 20" in html
+        assert "50.0%" in html
+
+    def test_user_column_choice_not_rewritten_by_narrow_css(self, tmp_path):
+        """用户选列契约不动：取消勾选 tokens 只改 _cols（JS 渲染层），
+        CSS 窄屏隐藏不写回 localStorage（harness 无 CSS，验证 JS 侧语义）。"""
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK],
+            "steps": [{"fire": ["reqCol-tokens", "click"]}],
+        })
+        assert out["colsChecked"]["tokens"] is False
+        assert "tokens" not in (out["cols"] or []), "选列持久化语义不变"
+
+
+# ── P1b 终审 I1：窄屏有效列集（render 层，非仅 CSS）─────────────────
+# 终审发现：用户宽屏只保留 secondary 列后缩到 390px，CSS 把所选列全隐藏
+# → 空表且行无可见可点区域。修复 = 窄屏（matchMedia ≤720）恒渲染优先级
+# 三列（时间/状态/模型 —— 需求矩阵「窄屏保留时间、模型、结果」）。
+
+class TestNarrowEffectiveColumns:
+    def test_narrow_renders_priority_columns_despite_secondary_only_selection(self, tmp_path):
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK], "narrow": True,
+            "storage": {"data": {"iff_req_cols": json.dumps(["tokens"])}},
+            "steps": [],
+        })
+        html = out["tableHTML"]
+        assert 'data-col="time"' in html
+        assert 'data-col="status"' in html
+        assert 'data-col="model"' in html
+        assert 'data-col="tokens"' not in html, "窄屏不得渲染 secondary 列（I1）"
+
+    def test_wide_still_uses_user_selection(self, tmp_path):
+        out = _run_harness(tmp_path, {
+            "hash": "#/requests", "responses": [_RESP_OK],
+            "storage": {"data": {"iff_req_cols": json.dumps(["tokens", "dur"])}},
+            "steps": [],
+        })
+        html = out["tableHTML"]
+        assert 'data-col="tokens"' in html and 'data-col="dur"' in html
+        assert 'data-col="time"' not in html, "宽屏用户选列语义不变"

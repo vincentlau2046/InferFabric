@@ -260,11 +260,14 @@
   function renderCount() {
     var el = $('reqCountLine');
     if (!el) return;
-    if (!_state) { el.innerHTML = ''; return; }
+    if (!_state) { el.innerHTML = ''; el.title = ''; return; }
     var html = '共 <b>' + fmtNum(_state.total) + '</b> 条 · ' +
       '<span class="bad">' + fmtNum(_state.failed) + '</span> 失败';
     if (_page >= 2) html += ' · <span title="翻页固定窗口上界，改筛选或回 Live 恢复滚动">固定窗口</span>';
     el.innerHTML = html;
+    // 终审 I4：窄屏计数省略号收缩 —— 完整计数经 title 可达
+    el.title = '共 ' + fmtNum(_state.total) + ' 条 · ' + fmtNum(_state.failed) + ' 失败'
+      + (_page >= 2 ? ' · 固定窗口' : '');
   }
 
   function totalPages() {
@@ -279,6 +282,19 @@
     if (next) next.disabled = _page >= totalPages();
   }
 
+  /* ── 窄屏有效列集（终审 I1）：≤720px 恒渲染优先级三列（时间/状态/模型，
+   * 需求矩阵「窄屏保留时间、模型、结果」）—— 用户宽屏只保留 secondary 列
+   * 时，CSS 隐藏不得造成全隐藏空表；宽屏仍以用户选列（_cols）为准。 */
+  var NARROW_COLS = ['time', 'status', 'model'];
+  function isNarrow() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+    } catch (e) { return false; }
+  }
+  function effectiveCols() {
+    return isNarrow() ? NARROW_COLS.slice() : _cols;
+  }
+
   function statusCls(s) {
     if (s == null || s === '') return '';   // 修复轮：状态未知用中性徽章，不冒认 2xx
     var n = Number(s) || 0;
@@ -287,18 +303,18 @@
 
   function cellHtml(col, l) {
     switch (col) {
-      case 'time': return '<td class="mono">' + escHtml(fmtTs(l.timestamp)) + '</td>';
+      case 'time': return '<td data-col="time" class="mono">' + escHtml(fmtTs(l.timestamp)) + '</td>';
       case 'status': {
         var cls = statusCls(l.status);
-        return '<td><span class="badge' + (cls ? ' ' + cls : '') + '">' +
+        return '<td data-col="status"><span class="badge' + (cls ? ' ' + cls : '') + '">' +
                escHtml(l.status == null ? '—' : l.status) + '</span></td>';
       }
-      case 'model': return '<td>' + escHtml(l.model || '—') + '</td>';
-      case 'agent': return '<td class="mono">' + escHtml(l.agent || '—') + '</td>';
+      case 'model': return '<td data-col="model"><span class="req-clip">' + escHtml(l.model || '—') + '</span></td>';
+      case 'agent': return '<td data-col="agent" class="mono"><span class="req-clip">' + escHtml(l.agent || '—') + '</span></td>';
       case 'tokens':
-        return '<td class="mono num">' + escHtml(fmtNum(l.tokens_in) + ' / ' + fmtNum(l.tokens_out)) + '</td>';
+        return '<td data-col="tokens" class="mono num">' + escHtml(fmtNum(l.tokens_in) + ' / ' + fmtNum(l.tokens_out)) + '</td>';
       case 'dur':
-        return '<td class="mono num">' +
+        return '<td data-col="dur" class="mono num">' +
                escHtml(l.duration_ms != null ? Math.round(l.duration_ms) + 'ms' : '—') + '</td>';
       case 'cache': {
         var rate = '—';
@@ -306,7 +322,7 @@
           var c = Math.min(l.tokens_in_cached || 0, l.tokens_in);
           rate = (c / l.tokens_in * 100).toFixed(1) + '%';
         }
-        return '<td class="mono num">' + escHtml(rate) + '</td>';
+        return '<td data-col="cache" class="mono num">' + escHtml(rate) + '</td>';
       }
       default: return '<td>—</td>';
     }
@@ -329,9 +345,21 @@
     return best;
   }
 
-  function detailHtml(l) {
+  function detailHtml(l, colsLen) {
     var parts = [];
     parts.push('req <span class="mono">' + escHtml(l.req_id || '—') + '</span>');
+    // P1b：窄屏（≤720px）CSS 隐藏 tokens/dur/cache/agent 列 —— 详情行是这些
+    // 值在窄屏的唯一去处；模型列宽屏亦截断（max-width+ellipsis），完整名恒在此。
+    parts.push('模型 <b>' + escHtml(l.model || '—') + '</b>');
+    parts.push('耗时 ' + escHtml(l.duration_ms != null ? Math.round(l.duration_ms) + 'ms' : '—'));
+    parts.push('Tokens ' + escHtml(fmtNum(l.tokens_in) + ' / ' + fmtNum(l.tokens_out)));
+    var rate = '—';
+    if (l.tokens_in > 0) {
+      var c = Math.min(l.tokens_in_cached || 0, l.tokens_in);
+      rate = (c / l.tokens_in * 100).toFixed(1) + '%';
+    }
+    parts.push('缓存 ' + escHtml(rate));
+    parts.push('客户端 <span class="mono">' + escHtml(l.agent || '—') + '</span>');
     if (l.pool && typeof l.pool === 'object') {
       var p = l.pool;
       parts.push('池 <b>' + escHtml(p.name || '—') + '</b>');
@@ -350,7 +378,7 @@
     } else {
       parts.push('异常关联 —');
     }
-    return '<tr class="req-detail"><td colspan="' + _cols.length + '">' +
+    return '<tr class="req-detail"><td colspan="' + (colsLen || _cols.length) + '">' +
            parts.join(' · ') + '</td></tr>';
   }
 
@@ -373,7 +401,22 @@
         }
       }
     } catch (e) { /* activeElement 不可用不阻断渲染 */ }
+    // 终审 I7：内部滚动器（.cp-table-wrap，单一滚动容器）的位置跨重建保持 ——
+    // innerHTML 重建换新节点，scrollLeft 归零会把中宽屏用户拽回第一列
+    var prevWrap = null, prevLeft = 0;
+    try {
+      if (typeof el.querySelector === 'function') {
+        prevWrap = el.querySelector('.cp-table-wrap');
+        prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
+      }
+    } catch (e4) { /* 滚动读取失败不阻断渲染 */ }
     _renderTableInner(el);
+    try {
+      if (prevWrap && prevLeft > 0 && typeof el.querySelector === 'function') {
+        var newWrap = el.querySelector('.cp-table-wrap');
+        if (newWrap) newWrap.scrollLeft = prevLeft;
+      }
+    } catch (e5) { /* 滚动恢复失败不阻断渲染 */ }
     if (refocus != null && typeof el.querySelectorAll === 'function') {
       var rows = el.querySelectorAll('tr[data-req-id]');
       for (var i = 0; i < rows.length; i++) {
@@ -402,8 +445,9 @@
       el.innerHTML = '<div class="if-empty">暂无请求记录 — 经代理发起请求后在此出现</div>';
       return;
     }
-    var head = _cols.map(function (c) {
-      return '<th>' + escHtml(COL_LABELS[c]) + '</th>';
+    var cols = effectiveCols();   // 终审 I1：窄屏恒为优先级三列
+    var head = cols.map(function (c) {
+      return '<th data-col="' + c + '">' + escHtml(COL_LABELS[c]) + '</th>';
     }).join('');
     var body = '';
     var logs = _state.logs;
@@ -414,8 +458,8 @@
       // F2 键盘可达：行可聚焦 + aria-expanded 反映展开态（读屏/键盘用户可用）
       body += '<tr data-req-id="' + escHtml(rid) + '" class="' + cls.trim() +
         '" tabindex="0" aria-expanded="' + (_expanded[rid] ? 'true' : 'false') + '">' +
-        _cols.map(function (c) { return cellHtml(c, l); }).join('') + '</tr>';
-      if (_expanded[rid]) body += detailHtml(l);
+        cols.map(function (c) { return cellHtml(c, l); }).join('') + '</tr>';
+      if (_expanded[rid]) body += detailHtml(l, cols.length);
     }
     el.innerHTML =
       '<div class="cp-table-wrap">' +
@@ -596,6 +640,14 @@
       if (ev.key === ' ' && typeof ev.preventDefault === 'function') ev.preventDefault();
       window.ifRequests.expand(tr.getAttribute('data-req-id'));
     });
+
+    // 终审 I1：跨 720px 断点缩放 → 有效列集变化 → 重渲（零取数）
+    try {
+      var mq = window.matchMedia && window.matchMedia('(max-width: 720px)');
+      if (mq && typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', function () { renderTable(); });
+      }
+    } catch (e6) { /* matchMedia 不可用不阻断 */ }
   }
 
   /* ── 装载顺序：初始控件 → 深链参数（boot 不发布，自 hash 解析）→ 订阅回放 ── */
