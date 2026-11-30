@@ -719,12 +719,13 @@
   var _attrsModal = null;   // { provider, model, spec, onKey }
 
   var _ATTRS_INT_KEYS = ['context_window', 'max_output_tokens'];
-  var _ATTRS_PRICE_KEYS = ['price_input', 'price_output'];
+  var _ATTRS_PRICE_KEYS = ['price_input', 'price_output', 'price_cache_hit'];
   var _ATTRS_LABELS = {
     context_window: '上下文窗口（tokens，整数）',
     max_output_tokens: '最大输出 tokens（整数）',
     price_input: '输入价格（/M tokens）',
     price_output: '输出价格（/M tokens）',
+    price_cache_hit: '缓存命中价格（/M tokens）',
   };
 
   function findSpec(providerName, mid) {

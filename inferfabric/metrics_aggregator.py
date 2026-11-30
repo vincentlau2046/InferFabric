@@ -80,6 +80,14 @@ def cost_of_row(prices: dict, row: Mapping) -> float:
     """单行请求费用（¥）：仅云端路由按价格表逐请求计；本地/未配价 → 0.0。
 
     token-curve 与 agent-stats 共用的唯一计价入口（口径防漂移，设计 §4）。
+
+    缓存命中计价（price_cache_hit）：tokens_in 语义 = 总输入（含缓存命中
+    部分，proxy/usage.normalize_usage 口径），故命中部分按缓存价、其余输入
+    按常规输入价：(tin − cached)×price_input + cached×price_cache_hit +
+    tout×price_output。**price_cache_hit ≤ 0 = 未配置 → 命中部分按
+    price_input 保守计费**（公式精确退化为 tin×price_input + tout×price_output，
+    账目与旧口径数学等价（舍入后无可辨差异）；0 不表示"缓存免费"——真实厂商无此定价，按 0 计
+    会在高命中路线上系统性少算成本）。
     """
     if not row.get("cloud_provider"):
         return 0.0
@@ -91,14 +99,30 @@ def cost_of_row(prices: dict, row: Mapping) -> float:
     p = prices.get(row.get("model") or "")
     if p is None:
         return 0.0
-    return (tin / 1e6) * p.price_input + (tout / 1e6) * p.price_output
+    try:
+        cached = int(row.get("tokens_in_cached") or 0)
+    except (ValueError, TypeError):
+        cached = 0
+    pch = getattr(p, "price_cache_hit", 0.0) or 0.0
+    if pch <= 0:
+        pch = p.price_input  # 未配置缓存价 → 命中部分按输入价（保守，不漂移）
+    uncached = tin - cached
+    if uncached < 0:
+        uncached = 0  # 防御：异常行 cached > tin 不产生负输入成本
+    return ((uncached / 1e6) * p.price_input
+            + (cached / 1e6) * pch
+            + (tout / 1e6) * p.price_output)
 
 
 @dataclass
 class CloudModelPrice:
-    """云端模型价格配置 — ¥/1M tokens"""
+    """云端模型价格配置 — ¥/1M tokens
+
+    price_cache_hit ≤ 0 = 未配置 → cost_of_row 将命中部分按 price_input
+    保守计费（见 cost_of_row 文档）。"""
     price_input: float = 0.0
     price_output: float = 0.0
+    price_cache_hit: float = 0.0
 
 
 class MetricsAggregator:
@@ -135,6 +159,7 @@ class MetricsAggregator:
                         "ttft_ms": row["ttft_ms"],
                         "duration_ms": row["duration_ms"],
                         "tokens_in": row["tokens_in"],
+                        "tokens_in_cached": row.get("tokens_in_cached", 0) or 0,
                         "tokens_out": row["tokens_out"],
                         "route": row["route"],
                         "cloud_provider": row["cloud_provider"],
@@ -164,6 +189,7 @@ class MetricsAggregator:
                             "status": r.get("status", 200),
                             "ttft_ms": r.get("ttft_ms"),
                             "tokens_in": r.get("tokens_in", 0),
+                            "tokens_in_cached": r.get("tokens_in_cached", 0) or 0,
                             "tokens_out": r.get("tokens_out", 0),
                             "duration_ms": r.get("duration_ms", 0),
                             "error": r.get("error"),
@@ -189,6 +215,7 @@ class MetricsAggregator:
                 "ttft_ms": entry.ttft_ms,
                 "duration_ms": entry.duration_ms,
                 "tokens_in": entry.tokens_in,
+                "tokens_in_cached": getattr(entry, "tokens_in_cached", 0) or 0,
                 "tokens_out": entry.tokens_out,
                 "route": entry.route,
                 "cloud_provider": entry.cloud_provider,
@@ -262,13 +289,18 @@ class MetricsAggregator:
             durations = [s["duration_ms"] for s in msamples if s["status"] < 400 and s.get("duration_ms") and s["duration_ms"] > 0]
             tokens_in = sum(s.get("tokens_in", 0) for s in msamples)
             tokens_out = sum(s.get("tokens_out", 0) for s in msamples)
+            tokens_in_cached = sum(s.get("tokens_in_cached", 0) for s in msamples)
 
-            # 费用估算
+            # 费用估算 — 与 monitor_report 同走 cost_of_row（唯一计价口径）：
+            # 缓存命中部分按 price_cache_hit 计，未配缓存价时精确退化为旧公式
             price = self._price_config.get(model)
             cost = 0.0
             if price:
-                cost = (tokens_in / 1_000_000) * price.price_input + \
-                       (tokens_out / 1_000_000) * price.price_output
+                cost = cost_of_row(
+                    {model: price},
+                    {"cloud_provider": "cloud", "model": model,
+                     "tokens_in": tokens_in, "tokens_in_cached": tokens_in_cached,
+                     "tokens_out": tokens_out})
 
             m = {
                 "requests": len(msamples),

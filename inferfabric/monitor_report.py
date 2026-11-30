@@ -534,7 +534,7 @@ def build_monitor_report(db, *, window: str = DEFAULT_WINDOW, until: float,
 
 def _prices_fingerprint(prices: dict | None) -> str:
     """价格配置指纹（M2）：缓存报告不得跨价格版本复用（改价后 TTL 内
-    仍按旧价算 = 错账）。按 model → (输入价, 输出价) 有序元组推导。"""
+    仍按旧价算 = 错账）。按 model → (输入价, 输出价, 缓存命中价) 有序元组推导。"""
     if not prices:
         return ""
     parts = []
@@ -542,7 +542,8 @@ def _prices_fingerprint(prices: dict | None) -> str:
         p = prices[mid]
         parts.append((str(mid),
                       getattr(p, "price_input", None),
-                      getattr(p, "price_output", None)))
+                      getattr(p, "price_output", None),
+                      getattr(p, "price_cache_hit", None)))
     return repr(parts)
 
 

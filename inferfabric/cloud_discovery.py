@@ -44,7 +44,7 @@ _CAPABILITY_KEYS = ("supports_vision", "supports_tools")
 # float prices (¥/1M tokens). Accepted alongside _CAPABILITY_KEYS by
 # update_model_spec and persisted into model_specs.
 _SPEC_INT_KEYS = ("context_window", "max_output_tokens")
-_SPEC_FLOAT_KEYS = ("price_input", "price_output")
+_SPEC_FLOAT_KEYS = ("price_input", "price_output", "price_cache_hit")
 _SPEC_ALL_KEYS = _CAPABILITY_KEYS + _SPEC_INT_KEYS + _SPEC_FLOAT_KEYS
 
 # PR2: 调用别名命名空间 — 与本地调用名、池逻辑名、云短名、其他别名隔离。
@@ -102,6 +102,10 @@ class CloudModel:
     # G-2: 价格字段 (¥/1M tokens)
     price_input: float = 0.0
     price_output: float = 0.0
+    # 缓存命中价格（¥/1M tokens）：normalize_usage 口径下 tokens_in 已含
+    # 缓存命中部分，计价时命中部分按本价、其余输入按 price_input；
+    # ≤0 = 未配置 → cost_of_row 命中部分按 price_input 保守计费
+    price_cache_hit: float = 0.0
     # 自定义扩展字段 (YAML 中的额外 key-value)
     extra: dict = field(default_factory=dict)
 
@@ -147,6 +151,8 @@ class CloudModel:
             caps["price_input"] = self.price_input
         if self.price_output is not None:
             caps["price_output"] = self.price_output
+        if self.price_cache_hit is not None:
+            caps["price_cache_hit"] = self.price_cache_hit
         d["capabilities"] = caps
         return d
 
@@ -1016,6 +1022,8 @@ class CloudDiscovery:
                         md["price_input"] = spec["price_input"]
                     if spec.get("price_output") is not None:
                         md["price_output"] = spec["price_output"]
+                    if spec.get("price_cache_hit") is not None:
+                        md["price_cache_hit"] = spec["price_cache_hit"]
                     if spec.get("context_window") is not None:
                         md["context_window"] = spec["context_window"]
                     if spec.get("max_output_tokens") is not None:
@@ -1030,7 +1038,7 @@ class CloudDiscovery:
                     # Include other spec fields beyond the known capability keys
                     known = {"name", "contextWindow", "maxTokens", "input", "reasoning",
                              "context_window", "max_output_tokens", "supports_vision", "supports_tools",
-                             "price_input", "price_output"}
+                             "price_input", "price_output", "price_cache_hit"}
                     for k, v in spec.items():
                         if k not in known and k not in md:
                             md[k] = v
@@ -1092,10 +1100,12 @@ class CloudDiscovery:
             model.price_input = float(spec["price_input"])
         if spec.get("price_output") is not None:
             model.price_output = float(spec["price_output"])
+        if spec.get("price_cache_hit") is not None:
+            model.price_cache_hit = float(spec["price_cache_hit"])
         # 收集非标准字段到 extra
         known = {"name", "contextWindow", "maxTokens", "input", "reasoning",
                  "context_window", "max_output_tokens", "supports_vision", "supports_tools",
-                 "price_input", "price_output"}
+                 "price_input", "price_output", "price_cache_hit"}
         for k, v in spec.items():
             if k not in known:
                 model.extra[k] = v
