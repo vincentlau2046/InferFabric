@@ -33,6 +33,7 @@ _HARNESS = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+process.on('uncaughtException', e => { console.error(e.stack); process.exitCode=1; });
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 
 function makeStorage(opts) {
@@ -236,6 +237,7 @@ async function run() {
   const memSeg = el('trSegMem');
   const out = {
     teleHTML: el('ovTeleBody').innerHTML,
+    cpu: window.store.get('cpu'),
     teleFresh: el('ovTeleFresh').textContent,
     sitHTML: el('ovSitBody').innerHTML + '|' + el('ovSwitchLine').textContent,
     reqToday: el('ovReqToday') ? el('ovReqToday').textContent : null,
@@ -253,9 +255,12 @@ async function run() {
     tabActive: window.store.get('tab_active') || null,
     rail: {
       vram: el('trVram').textContent,
+      power: el('trPwr').textContent,
       memLabel: memSeg.querySelector('.tr-label').textContent,
       memUnit: memSeg.querySelector('.tr-unit').textContent,
       fillWidth: el('trVramFill').style.width,
+      budgetWidth: el('trMemBudget').style.left,
+      budgetHidden: el('trMemBudget').style.display,
       segMem: segDisp('trSegMem'),
       segUtil: segDisp('trSegUtil'), segPwr: segDisp('trSegPwr'),
       segTemp: segDisp('trSegTemp'), segClock: segDisp('trSegClock'),
@@ -426,6 +431,38 @@ def test_layout_by_capabilities_not_os_name(tmp_path):
         "steps": [{"seedStore": {"device": dev2}, "renderOverview": True}],
     })
     assert "利用率" not in out2["teleHTML"]
+
+
+def test_host_load_preserves_null_and_zero(tmp_path):
+    out = _run_harness(tmp_path, {
+        "snapshotJson": {"ts": 1, "system": {"cpu_percent": None, "cpu_cores": 4}},
+        "steps": [{"fetchSnapshot": True}],
+    })
+    assert out["cpu"]["pct"] is None, "missing load must not become a false idle 0"
+    out = _run_harness(tmp_path, {
+        "snapshotJson": {"ts": 2, "system": {"cpu_percent": 0, "cpu_cores": 4}},
+        "steps": [{"fetchSnapshot": True}, {"renderOverview": True}],
+    })
+    assert out["cpu"]["pct"] == 0
+    assert "1 分钟负载（按核归一）" in out["teleHTML"]
+    assert ">0%<" in out["teleHTML"]
+
+
+def test_host_load_unavailable_is_explicit(tmp_path):
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"cpu": {"pct": None}}, "renderOverview": True}],
+    })
+    assert "1 分钟负载（按核归一）" in out["teleHTML"]
+    assert "不可用" in out["teleHTML"]
+
+
+def test_memory_bar_uses_physical_total_and_budget_marker(tmp_path):
+    dev = _apple_dev(memory_used_mb=16384, memory_total_mb=32768, memory_budget_mb=24576)
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"device": dev, "sync_meta": {"changed": True}}}],
+    })
+    assert out["rail"]["fillWidth"] == "50%"
+    assert out["rail"]["budgetWidth"] == "75%"
 
 
 # ── 采样年龄（契约 §C2：三时钟分开）──────────────────────────
@@ -711,6 +748,32 @@ def test_rail_hides_unsupported_segments_with_device(tmp_path):
     r = out["rail"]
     for k in ("segUtil", "segPwr", "segTemp", "segClock"):
         assert r[k] == "none", (k, r)
+
+
+def test_rail_hides_unsupported_or_missing_readings(tmp_path):
+    dev = _nvidia_dev(clock_mhz=None)
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"device": dev, "sync_meta": {"changed": True}}}],
+    })
+    assert out["rail"]["segClock"] == "none"
+    assert out["rail"]["segPwr"] != "none"
+
+
+def test_rail_zero_power_is_visible(tmp_path):
+    dev = _nvidia_dev(power_w=0)
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"device": dev, "sync_meta": {"changed": True}}}],
+    })
+    assert out["rail"]["segPwr"] == ""
+    assert out["rail"]["power"] == "0"
+
+
+def test_rail_initial_sync_without_device_snapshot_does_not_throw(tmp_path):
+    """Device subkeys publish separately; never sample before its snapshot exists."""
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"device": {"capabilities": _apple_dev()["capabilities"]}}}],
+    })
+    assert out["rail"]["vram"] in ("—", ""), "partial envelope must not fabricate a memory reading"
 
 
 def test_rail_shows_supported_segments_with_device(tmp_path):

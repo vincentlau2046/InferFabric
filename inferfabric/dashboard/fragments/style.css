@@ -484,6 +484,16 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   background: var(--surface-2);
   overflow: hidden;
 }
+.tr-memory-bar { position: relative; overflow: visible; }
+.tr-memory-bar .tr-fill { overflow: hidden; }
+.tr-budget {
+  position: absolute;
+  top: -2px;
+  height: 8px;
+  width: 2px;
+  background: var(--ink-2);
+  transform: translateX(-1px);
+}
 .tr-fill {
   height: 100%;
   width: 0%;

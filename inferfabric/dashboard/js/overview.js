@@ -133,16 +133,35 @@
       }
     }
     setFill('trVramFill', (used != null && total > 0) ? (used / total * 100) : 0);
+    var budgetEl = $('trMemBudget');
+    if (budgetEl) {
+      var budget = snapFed ? devSnap.memory_budget_mb : null;
+      var showBudget = budget != null && total > 0 && budget >= 0;
+      budgetEl.hidden = !showBudget;
+      budgetEl.style.display = showBudget ? '' : 'none';
+      if (showBudget) {
+        budgetEl.style.left = Math.min(100, budget / total * 100) + '%';
+        budgetEl.title = '推理预算 ' + UI.fmtGB(budget) + ' GB（相对物理内存；非可用容量）';
+      }
+    }
 
     // F5: 没有 device 信封时沿用旧接口；收到新能力后按声明显隐。
     // CSS 负责响应式列数，窄屏最多两列。零可用段时不显示空壳。
     var segs = {trSegMem: 'memory', trSegUtil: 'utilization', trSegPwr: 'power',
       trSegTemp: 'temperature', trSegClock: 'clock'};
     var visibleSegs = 0;
+    var samples = {
+      trSegMem: devSnap ? devSnap.memory_used_mb : null,
+      trSegUtil: devSnap && devSnap.utilization_pct, trSegPwr: devSnap && devSnap.power_w,
+      trSegTemp: devSnap && devSnap.temperature_c, trSegClock: devSnap && devSnap.clock_mhz,
+    };
+    var util = {pct: samples.trSegUtil, power: samples.trSegPwr,
+      temp: samples.trSegTemp, clock: samples.trSegClock};
     Object.keys(segs).forEach(function (id) {
       var seg = $(id);
       if (!seg) return;
-      var show = !snapFed || !!caps[segs[id]];
+      var value = samples[id];
+      var show = !snapFed || (!!caps[segs[id]] && value != null && value !== '' && isFinite(value));
       seg.style.display = show ? '' : 'none';
       if (show) visibleSegs++;
     });
@@ -457,13 +476,18 @@
 
     var dev = store.get('device');
     var snap = dev && dev.snapshot;
-    if (!dev || !snap || typeof snap !== 'object') {
-      body.innerHTML = '<p class="muted">设备遥测不可用（旧接口或资料未知）。' +
-        '连接与健康状态不受影响。</p>';
-      return;
-    }
     var caps = (dev && dev.capabilities) || store.get('capabilities') || {};
     var rows = '';
+    var hostLoad = (store.get('cpu') || {}).pct;
+    var loadVal = (hostLoad != null && isFinite(hostLoad) && hostLoad >= 0)
+      ? UI.fmtNum(hostLoad) + '%' : '<span class="muted">不可用</span>';
+    rows += teleRow('1 分钟负载（按核归一）', loadVal);
+    if (!dev || !snap || typeof snap !== 'object') {
+      body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + '</dl>' +
+        '<p class="muted">设备遥测不可用（旧接口或资料未知）。连接与健康状态不受影响。</p>';
+      return;
+    }
+    var deviceRows = '';
     if (caps.memory) {
       // memory_kind 决定标签；total 无效时只展示有证据的值，不画比例
       var kind = snap.memory_kind;
@@ -475,38 +499,39 @@
         : UI.fmtGB(used) + ((total != null && total > 0)
           ? ' / ' + UI.fmtGB(total) + ' <span class="muted">GB</span>'
           : ' <span class="muted">GB</span>');
-      rows += teleRow(memLabel, memVal);
+      deviceRows += teleRow(memLabel, memVal);
       // 推理预算单列：不是实时剩余量、物理总量或启动承诺
       var budget = snap.memory_budget_mb;
-      rows += teleRow('推理预算',
+      deviceRows += teleRow('推理预算',
         (budget == null) ? NA_HTML : UI.fmtGB(budget) + ' <span class="muted">GB</span>');
     }
     if (caps.pressure) {
       var pl = pressureLabel(snap.pressure_level);
-      rows += teleRow('内存压力', (pl == null) ? NA_HTML : pl);
+      deviceRows += teleRow('内存压力', (pl == null) ? NA_HTML : pl);
     }
     if (caps.utilization) {
       var u = snap.utilization_pct;
-      rows += teleRow('利用率', (u == null) ? NA_HTML : UI.fmtNum(Math.round(u)) + '%');
+      deviceRows += teleRow('利用率', (u == null) ? NA_HTML : UI.fmtNum(Math.round(u)) + '%');
     }
     if (caps.power) {
       var p = snap.power_w;
-      rows += teleRow('功耗', (p == null) ? NA_HTML : UI.fmtNum(Math.round(p)) + ' <span class="muted">W</span>');
+      deviceRows += teleRow('功耗', (p == null) ? NA_HTML : UI.fmtNum(Math.round(p)) + ' <span class="muted">W</span>');
     }
     if (caps.temperature) {
       var t = snap.temperature_c;
-      rows += teleRow('温度', (t == null) ? NA_HTML : UI.fmtNum(Math.round(t)) + ' <span class="muted">°C</span>');
+      deviceRows += teleRow('温度', (t == null) ? NA_HTML : UI.fmtNum(Math.round(t)) + ' <span class="muted">°C</span>');
     }
     if (caps.clock) {
       var c = snap.clock_mhz;
-      rows += teleRow('频率', (c == null) ? NA_HTML : UI.fmtNum(Math.round(c)) + ' <span class="muted">MHz</span>');
+      deviceRows += teleRow('频率', (c == null) ? NA_HTML : UI.fmtNum(Math.round(c)) + ' <span class="muted">MHz</span>');
     }
-    if (!rows) {
-      body.innerHTML = '<p class="muted">此设备后端未声明可采集的指标。' +
+    if (!deviceRows) {
+      body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + '</dl>' +
+        '<p class="muted">此设备后端未声明可采集的指标。' +
         '连接与健康状态不受影响。</p>';
       return;
     }
-    body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + '</dl>';
+    body.innerHTML = '<dl class="ov-stats ov-tele">' + rows + deviceRows + '</dl>';
   }
 
   /* ── C2: 态势（契约 §C3）──

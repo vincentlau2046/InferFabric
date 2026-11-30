@@ -644,7 +644,8 @@ SystemInfoResponse:
   type: object
   properties:
     cpu_percent:
-      type: number
+      type: [number, "null"]
+      description: 一分钟系统负载按 CPU 核数归一后的百分比；不是 CPU 利用率。采集失败为 null，真实 0 保留，可超过 100。
     cpu_cores:
       type: integer
     ram_total_gb:

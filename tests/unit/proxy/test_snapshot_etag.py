@@ -16,6 +16,7 @@ C2 (HIGH): "便宜的 304" 不便宜——每次轮询都跑 100k 样本 metrics
 """
 
 import sys
+import io
 import json
 import time
 from pathlib import Path
@@ -152,6 +153,64 @@ def _last_etag(h):
             if "etag" in snap:
                 return snap["etag"]
     raise AssertionError("no 200 body with etag found; records=%s" % h._records)
+
+
+class TestHostLoadProjection:
+    """Load is a nullable observation, never a fake idle 0 on collection failure."""
+
+    @staticmethod
+    def _read(monkeypatch, *, load=None, cores=4, fallback=(2.0, 0.0, 0.0)):
+        import builtins
+        real_open = builtins.open
+
+        def fake_open(path, *args, **kwargs):
+            if path == "/proc/loadavg":
+                if load is None:
+                    raise FileNotFoundError(path)
+                return io.StringIO(load)
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", fake_open)
+        monkeypatch.setattr(handler_module.os, "cpu_count", lambda: cores)
+        monkeypatch.setattr(handler_module.os, "getloadavg", lambda: fallback, raising=False)
+        return ProxyHandler.__new__(ProxyHandler)._system_info()
+
+    def test_linux_load_normalized_per_core(self, monkeypatch):
+        assert self._read(monkeypatch, load="2.00 0.00 0.00 1/1 1\n")["cpu_percent"] == 50.0
+
+    def test_load_fallback_normalized_per_core(self, monkeypatch):
+        assert self._read(monkeypatch)["cpu_percent"] == 50.0
+
+    @pytest.mark.parametrize("load,fallback", [
+        ("nan 0.00 0.00 1/1 1\n", (2.0, 0.0, 0.0)),
+        ("-1 0.00 0.00 1/1 1\n", (2.0, 0.0, 0.0)),
+        (None, (float("inf"), 0.0, 0.0)),
+        (None, (-0.1, 0.0, 0.0)),
+    ])
+    def test_invalid_load_sources_are_unavailable(self, monkeypatch, load, fallback):
+        assert self._read(monkeypatch, load=load, fallback=fallback)["cpu_percent"] is None
+
+    def test_zero_and_demand_over_capacity_remain_real(self, monkeypatch):
+        assert self._read(monkeypatch, load="0.00 0.00 0.00 1/1 1\n")["cpu_percent"] == 0.0
+        assert self._read(monkeypatch, load="6.00 0.00 0.00 1/1 1\n")["cpu_percent"] == 150.0
+
+    def test_load_collection_failure_is_unavailable(self, monkeypatch):
+        def fail():
+            raise OSError("unsupported")
+        monkeypatch.setattr(handler_module.os, "getloadavg", fail, raising=False)
+        monkeypatch.setattr(handler_module.os, "cpu_count", lambda: 4)
+        import builtins
+        real_open = builtins.open
+        monkeypatch.setattr(builtins, "open", lambda path, *a, **k: (
+            (_ for _ in ()).throw(FileNotFoundError(path)) if path == "/proc/loadavg"
+            else real_open(path, *a, **k)))
+        assert ProxyHandler.__new__(ProxyHandler)._system_info()["cpu_percent"] is None
+
+    def test_invalid_load_does_not_break_etag_quantization(self):
+        base = _content_payload(system={"cpu_percent": None})
+        assert handler_module._snapshot_etag(base) == handler_module._snapshot_etag(base)
+        assert handler_module._snapshot_etag(base) != handler_module._snapshot_etag(
+            _content_payload(system={"cpu_percent": 0}))
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -640,6 +699,11 @@ class TestOpenapiDeviceExamples:
             val = e["value"]
             assert req_env <= set(val.keys()), f"信封示例缺必填: {req_env - set(val.keys())}"
             assert snap_req <= set(val["snapshot"].keys()), "快照示例缺必填"
+
+    def test_host_load_schema_admits_unavailable(self):
+        schemas = self._load()[1]
+        load = schemas["SystemInfoResponse"]["properties"]["cpu_percent"]
+        assert "null" in load.get("type", []), "host load schema must admit collection failure"
 
     def test_apple_pressure_source_is_sysctl(self):
         openapi, schemas = self._load()
