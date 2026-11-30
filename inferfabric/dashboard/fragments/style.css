@@ -2176,3 +2176,25 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
    - 失败计数 .bad 有真实红色规则（此前仅有类名无样式） */
 .req-cols-menu[hidden] { display: none; }
 .bad { color: var(--crit); }
+
+
+/* ── 页内 Tab（P1a：模型/路由页分类） — 视觉沿用 .mp-view-seg 胶囊行 ── */
+.pg-tabs {
+  display: inline-flex; gap: 2px; align-items: center;
+  max-width: 100%; overflow-x: auto;
+  background: var(--surface-2); border-radius: 8px; padding: 2px;
+  margin-bottom: var(--sp-1);
+}
+.pg-tab {
+  border: 0; background: transparent; color: var(--ink-2);
+  font-size: 12px; padding: 4px 12px; border-radius: 6px;
+  cursor: pointer; white-space: nowrap; flex: 0 0 auto;
+}
+.pg-tab:hover { color: var(--ink); }
+.pg-tab.on { background: var(--accent); color: var(--accent-ink); }
+.pg-tab-badge {
+  font-size: 10px; color: var(--ink-3); font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+.pg-tab.on .pg-tab-badge { color: var(--accent-ink); }
+.pg-panel[hidden] { display: none; }

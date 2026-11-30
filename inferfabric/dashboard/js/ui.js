@@ -134,6 +134,105 @@
     adminHeaders: adminHeaders,
   };
 
+  /* ── HTML 转义（供 UITabs.render 等字符串装配复用） ── */
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* ── 页内 Tab 助手（P1a）：role=tablist + roving tabindex + localStorage ──
+   * 契约（docs/superpowers/plans/2026-11-30-dashboard-p1a-tabs.md Task 1）：
+   * render 出 aria 结构；bind 挂 click/键盘（移动即选中，不绕回）；切换只
+   * 翻 DOM/持久化，调用方负责面板显隐之外的取数（本助手零 fetch）。 */
+  var UITabs = {
+    render: function (listId, label, tabs, active, prefix) {
+      var html = '<div class="pg-tabs" role="tablist" id="' + escHtml(listId) +
+        '" aria-label="' + escHtml(label) + '">';
+      for (var i = 0; i < tabs.length; i++) {
+        var t = tabs[i];
+        var sel = t.id === active;
+        html += '<button type="button" class="pg-tab' + (sel ? ' on' : '') +
+          '" role="tab" id="' + escHtml(prefix) + '-tab-' + escHtml(t.id) +
+          '" aria-controls="' + escHtml(prefix) + '-panel-' + escHtml(t.id) +
+          '" aria-selected="' + (sel ? 'true' : 'false') +
+          '" tabindex="' + (sel ? '0' : '-1') +
+          '" data-tab-id="' + escHtml(t.id) + '"' +
+          (t.title ? ' title="' + escHtml(t.title) + '"' : '') + '>' +
+          escHtml(t.label) +
+          (t.badge != null ? ' <span class="pg-tab-badge">' + escHtml(t.badge) + '</span>' : '') +
+          '</button>';
+      }
+      return html + '</div>';
+    },
+    resolve: function (tabs, wanted) {
+      if (!tabs || !tabs.length) return null;
+      if (wanted) {
+        for (var i = 0; i < tabs.length; i++) if (tabs[i].id === wanted) return wanted;
+      }
+      return tabs[0].id;
+    },
+    read: function (key) {
+      try { return localStorage.getItem(key); } catch (e) { return null; }
+    },
+    write: function (key, value) {
+      try { localStorage.setItem(key, String(value)); } catch (e) { /* 存储禁用不致命 */ }
+    },
+    apply: function (root, activeId) {
+      var tabs = root.querySelectorAll('[role="tab"]');
+      for (var i = 0; i < tabs.length; i++) {
+        var sel = tabs[i].getAttribute('data-tab-id') === activeId;
+        tabs[i].setAttribute('aria-selected', sel ? 'true' : 'false');
+        tabs[i].setAttribute('tabindex', sel ? '0' : '-1');
+      }
+      var panels = root.querySelectorAll('[role="tabpanel"]');
+      for (var j = 0; j < panels.length; j++) {
+        panels[j].hidden = panels[j].getAttribute('data-tab-id') !== activeId;
+      }
+    },
+    bind: function (container, opts) {
+      var state = { active: UITabs.resolve(opts.tabs, opts.active) };
+      function setActive(id, focusIt) {
+        if (!id || id === state.active) return;
+        state.active = id;
+        UITabs.apply(container, id);
+        if (opts.storageKey) UITabs.write(opts.storageKey, id);
+        if (focusIt) {
+          var tabs = container.querySelectorAll('[role="tab"]');
+          for (var i = 0; i < tabs.length; i++) {
+            if (tabs[i].getAttribute('data-tab-id') === id) { tabs[i].focus(); break; }
+          }
+        }
+        if (typeof opts.onPick === 'function') opts.onPick(id);
+      }
+      container.addEventListener('click', function (ev) {
+        var id = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-tab-id');
+        if (id) setActive(id, false);
+      });
+      container.addEventListener('keydown', function (ev) {
+        var key = ev && ev.key;
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(key) < 0) return;
+        var id = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-tab-id');
+        if (!id) return;
+        var ids = container.querySelectorAll('[role="tab"]');
+        var order = [];
+        for (var i = 0; i < ids.length; i++) order.push(ids[i].getAttribute('data-tab-id'));
+        var cur = order.indexOf(id);
+        if (cur < 0) return;
+        var next = cur;
+        if (key === 'ArrowRight') next = Math.min(cur + 1, order.length - 1);
+        else if (key === 'ArrowLeft') next = Math.max(cur - 1, 0);
+        else if (key === 'Home') next = 0;
+        else if (key === 'End') next = order.length - 1;
+        if (ev.preventDefault) ev.preventDefault();
+        if (next !== cur) setActive(order[next], true);
+      });
+      return { active: function () { return state.active; }, set: setActive };
+    },
+  };
+  window.UITabs = UITabs;
+
   // 兼容别名：旧 showToast 调用点（legacy 调用方兼容）
   window.showToast = toast;
 })();
