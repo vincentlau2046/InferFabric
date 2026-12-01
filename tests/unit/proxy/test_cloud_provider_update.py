@@ -239,11 +239,15 @@ class TestCredentialEditGate:
             assert sent[0][0]["error"] == "probe_failed"
             assert sent[0][0]["protocol"] == "openai"
             assert "bad key" in sent[0][0]["detail"]
-            # 零写入：磁盘与内存均旧值
+            # 零写入（env）：update 路径未注入/未写任何 key 值。
+            # 必须在 cd2 之前 —— #125 隔离夹具实证：cd2 = CloudDiscovery(p)
+            # 的 _load_config 会按 v4.7.0 契约注入相邻 secrets.env（测试自种
+            # 的旧值进入 env），那是读取行为不是写入，不属于本断言。
+            assert "IFF_TEST_UPD_KEY" not in _os.environ
+            # 零写入（磁盘与内存均旧值）
             cd2 = CloudDiscovery(p)
             assert cd2.config_fingerprint() == fp
             assert cd.secrets.load()["IFF_TEST_UPD_KEY"] == "sk-old-value"
-            assert "IFF_TEST_UPD_KEY" not in _os.environ
             import yaml as _yaml
             data = _yaml.safe_load(p.read_text())
             assert "api_key" not in data["providers"]["prov-a"]  # YAML 未被写入
