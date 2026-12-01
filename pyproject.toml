@@ -17,6 +17,9 @@ include = ["inferfabric*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 仓库根入 sys.path：导入解析与调用方式解耦（python3 -m pytest / 裸 pytest / CI）。
+# CI 首跑 RED 证据：裸 pytest 下 3 个 config 测试模块收集报 ModuleNotFoundError（run 46692173972）。
+pythonpath = ["."]
 markers = [
     "unit: 纯单元测试，mock 所有外部依赖，无需 GPU/网络",
     "integration: 集成测试，多组件交互，使用 mock HTTP server / SQLite",
