@@ -481,19 +481,25 @@ class ProxyManager:
         prices = {}
         try:
             if hasattr(self, 'cloud') and self.cloud:
-                # 优先从 CloudModel 实例读取（含 spec-only 注册模型）
-                for model_id, model in self.cloud.cloud_models.items():
-                    if "/" in model_id:
-                        continue  # 跳过 provider-prefixed 键
+                # 优先从 CloudModel 实例读取（含 spec-only 注册模型）。
+                # #100：按 (provider, model_id) 去重后，注册表任一键拼写
+                # （短键 / provider 前缀键）+ model_id 属性都登记为可查键
+                # —— 请求日志的 model 是客户端调用拼写（实测含 namespaced
+                # 上游 id），键空间不齐则该行静默 unpriced
+                seen = set()
+                for key, model in self.cloud.cloud_models.items():
+                    sig = (model.provider, model.model_id)
                     pi = _finite_or_zero(model.price_input)
                     po = _finite_or_zero(model.price_output)
                     pch = _finite_or_zero(model.price_cache_hit)
-                    if pi > 0 or po > 0 or pch > 0:
-                        prices[model_id] = CloudModelPrice(
-                            price_input=pi,
-                            price_output=po,
-                            price_cache_hit=pch,
-                        )
+                    if not (pi > 0 or po > 0 or pch > 0):
+                        continue
+                    price = CloudModelPrice(price_input=pi, price_output=po,
+                                            price_cache_hit=pch)
+                    if sig not in seen:
+                        seen.add(sig)
+                        prices.setdefault(model.model_id, price)
+                    prices.setdefault(key, price)
                 # 回退：从 provider model_specs 补充（尚未注册为 CloudModel 的）
                 for _pname, pcfg in self.cloud._providers.items():
                     for mid, spec in pcfg.model_specs.items():

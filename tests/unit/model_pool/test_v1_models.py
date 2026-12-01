@@ -26,7 +26,9 @@ from tests.unit.model_pool.test_dispatch_openai import (
 def _cloud_model_entry(model_id="cloud-m"):
     d = {"id": model_id, "object": "model", "owned_by": "cloud",
          "openai_available": True}
-    return SimpleNamespace(to_api_dict=lambda: dict(d))
+    # provider/model_id 对象属性：R1 去重按 (provider, model_id) 签名（#100）
+    return SimpleNamespace(provider="prov", model_id=model_id,
+                           to_api_dict=lambda: dict(d))
 
 
 class V1PM(FakePM):

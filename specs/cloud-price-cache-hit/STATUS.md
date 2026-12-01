@@ -99,3 +99,34 @@
   （与手算口径逐位吻合），NaN/空 tag 400 文案实测。
 - 遗留：#109 I-2（cached>tin 钳制语义）待用户裁决；I-3（Anthropic cache_write
   1.25× 口径）待补文档或修。
+
+## 后续：#100 双键注册表斜杠过滤残留（7.12.41）
+
+#97/#98 收口 catalog + 全局 models 两处后，其余同根因消费方收口：
+统一口径 = 按 `(provider, model_id)` 对象属性去重（#72 `routable_entries`
+同源），不再依赖 `" /" not in k` 键形猜测 —— 上游 namespaced id
+（`kimi/k3.1-pro` 等，生产请求日志实测在用）短键与前缀键都含 `/`，
+键形过滤整类漏计/漏列。
+
+- **R1 `/v1/models`**：云合并改 `_dedup_cloud_registry`（handler 模块级
+  助手）；跨 provider 短名碰撞（两个 glm-5）各自列出（owned_by 区分），
+  仅对本地 id 让位；provider 前缀键不再作为独立条目。
+- **R2 价格键空间**（proxy_manager `_load_price_config`）：spec 回退 +
+  注册表双键 + `model_id` 属性拼写全部入表（`setdefault`，已配价不被
+  未配价碰撞方覆盖）；请求日志 `model=kimi/k3.1-pro` 的行不再静默
+  unpriced。spec 写入后 rebuild 注册表（生产 `update_model_spec` 路径），
+  价格经 CloudModel 对象属性入表。
+- **R3 discover/reload 计数**：`cloud_models` 计数与 models 列表按签名
+  去重（原 `" /" not in k` 把 3 唯一模型报成 1）。附带修复：reload 从
+  硬编码 `IFF_DATA_DIR/cloud_provider.yaml` 改为无参 `reload()`（回退
+  实例构造路径，proxy_manager:110 同一文件）—— 非默认路径实例不再
+  重载错文件，单测不再读到真实生产配置。
+- **R4 provider-impact**：`routable_count` 改 `len(routable_entries(name))`
+  （原过滤使含 namespaced id 的 provider 恒报 0）。
+- **别名撞名空间**：改注册表全键（纵深防御）。主防线是 validate_alias
+  的 `/` 禁令（别名本就无法等于 namespaced id）；全键入集保证即便未来
+  放宽命名规则也不发生静默遮蔽。
+- 验证：`tests/unit/proxy/test_namespaced_models_100.py` 7 例
+  RED→GREEN（R1×2/R2×2/R3×2/R4×1）；全量 unit+integration 通过
+  （test_v1_models.py 云条目 stub 补 provider/model_id 对象属性对齐
+  新契约）。

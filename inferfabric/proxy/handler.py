@@ -330,6 +330,24 @@ def _serve_api_spec(handler, pm):
     handler._send_json(get_openapi_spec())
 
 
+def _dedup_cloud_registry(models: dict) -> list:
+    """双键云注册表（短名 + provider/ 前缀）→ 按 (provider, model_id) 对象
+    属性去重，保持注册表序（#72 routable_entries 同源口径）。
+
+    此前各消费方自行 `"/" not in k` 过滤 —— 上游 namespaced id（kimi/k3.1-pro
+    等真实 /models 拼写）短键与前缀键都含 /，整类被漏计/漏列（#100）。
+    """
+    seen: set = set()
+    out: list = []
+    for m in models.values():
+        sig = (getattr(m, "provider", None), getattr(m, "model_id", None))
+        if sig in seen:
+            continue
+        seen.add(sig)
+        out.append(m)
+    return out
+
+
 def _parent_watch_armed() -> bool:
     """issue #50：/health 报告防护线程实况（非 env 快照）。"""
     from inferfabric.parent_watch import is_armed
@@ -1166,18 +1184,22 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                        "owned_by": "local", "type": m.type})
 
         # PR-D: Merge cloud models (with capabilities from v4.6.0)
+        # #100: 双键注册表（短名 + provider/ 前缀）按 (provider, model_id)
+        # 对象属性去重 —— 此前 `"/" in model_id` 整类跳过，上游 namespaced
+        # id（kimi/k3.1-pro 等）短键与前缀键都含 / 被双双漏掉
         pm.ensure_cloud_discovered()
-        seen_cloud_ids = set()
-        for model_id, cm in pm.cloud.cloud_models.items():
-            # Skip provider-prefixed keys (e.g., "baidu-codingplan/deepseek-v4-flash")
-            # to avoid duplicates — the short name key is already added.
-            if "/" in model_id:
+        seen_cloud = set()
+        existing_ids = {m.get("id") for m in all_models}
+        for cm in _dedup_cloud_registry(pm.cloud.cloud_models):
+            sig = (cm.provider, cm.model_id)
+            if sig in seen_cloud:
                 continue
-            # Also skip if already in local model list
-            existing_ids = {m.get("id") for m in all_models}
-            if model_id not in existing_ids and model_id not in seen_cloud_ids:
-                seen_cloud_ids.add(model_id)
-                all_models.append(cm.to_api_dict())
+            seen_cloud.add(sig)
+            # 仅对本地 id 让位（本地/云撞名不重复列）；跨 provider 短名
+            # 碰撞（两个 glm-5）各自列出，owned_by 区分（#72 口径）
+            if cm.model_id in existing_ids:
+                continue
+            all_models.append(cm.to_api_dict())
 
         # 逻辑模型池：启用且有可解析候选的池以逻辑名列出（Task 10）。
         # 不合并候选能力（无 capability union）— 池是路由目标，非能力聚合。
@@ -2822,9 +2844,10 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
 
     def _handle_cloud_reload(self, pm):
         """POST /admin/cloud/reload — 热加载 cloud_provider.yaml。"""
-        from inferfabric.cloud_discovery import CloudDiscovery
-        from inferfabric.proxy_manager import IFF_DATA_DIR
-        pm.cloud.reload(IFF_DATA_DIR / "cloud_provider.yaml")
+        # 无参 reload() 回退实例构造路径（proxy_manager:110 传入的同一
+        # cloud_provider.yaml）—— 此前硬编码 IFF_DATA_DIR，非默认路径构造
+        # 的实例会重载错文件，单测也会读到真实生产配置（#100 修复中发现）
+        pm.cloud.reload()
         models = pm.cloud.discover_all()
         pm._cloud_discovered = True
         # Restart polling after reload (reload stops the old polling thread)
@@ -2842,8 +2865,9 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 log.warning("pool snapshot recompile after cloud reload "
                             "failed: %s", e)
-        # 双键注册表只数短名键（与 discover 一致，避免计数膨胀）
-        unique = sum(1 for k in models if "/" not in k)
+        # 双键注册表按 (provider, model_id) 去重计数（#100："/" 过滤整类
+        # 漏计 namespaced id，如 kimi/k3.1-pro）
+        unique = len(_dedup_cloud_registry(models))
         self._send_json({
             "status": "reloaded",
             "providers": len(pm.cloud.providers),
@@ -2856,8 +2880,10 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         pm._cloud_discovered = True
         # #118：发现重建注册表后同步计费价格表（手动刷新入口）
         pm.refresh_metrics_prices()
-        # 注册表是双键（短名 + provider/ 前缀）——只数短名键，避免把 4 个模型报成 8
-        unique = {k: m for k, m in models.items() if "/" not in k}
+        # 注册表是双键（短名 + provider/ 前缀）——按 (provider, model_id)
+        # 对象属性去重：既防双键计数膨胀，也不再整类漏计含 / 的
+        # namespaced id（#100，原 `"/" not in k` 过滤）
+        unique = _dedup_cloud_registry(models)
         self._send_json({
             "status": "discovered",
             "cloud_models": len(unique),
@@ -2869,7 +2895,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     "anthropic": m.anthropic_available,
                     "discovered_at": m.discovered_at,
                 }
-                for m in unique.values()
+                for m in unique
             ],
         })
 
@@ -3215,8 +3241,10 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 cand = rc.candidate
                 if cand.kind == "cloud" and cand.provider == name:
                     pools_by_model.setdefault(cand.model_id, set()).add(pool_name)
-        routable = sum(1 for k, m in pm.cloud.cloud_models.items()
-                       if "/" not in k and m.provider == name)
+        # #100：provider 内 id 去重口径（#72 routable_entries）—— 原
+        # `"/" not in k` 过滤把 namespaced id（kimi/k3.1-pro）整类漏计，
+        # 该 provider 影响预览恒报 0
+        routable = len(pm.cloud.routable_entries(name))
         self._send_json({
             "name": name,
             "models": [{"model_id": mid, "pools": sorted(pools)}
@@ -3494,8 +3522,11 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     local_names |= set(pool_reg.snapshot().pools.keys())
                 except Exception as e:
                     log.warning("pool registry snapshot failed: %s", e)
-            registry_short_names = {k for k in pm.cloud.cloud_models
-                                    if "/" not in k}
+            # #100：撞名空间取注册表全键 —— namespaced id（kimi/k3.1-pro）
+            # 与 provider/ 前缀键此前被 "/" 过滤排除。主防线是 validate_alias
+            # 的 "/" 禁令（别名本就无法等于它们）；全键入集为纵深防御，
+            # 过度包含是保守方向（宁可拒绝，不静默遮蔽）
+            registry_short_names = set(pm.cloud.cloud_models)
             other_aliases = set()
             # #70: 读侧快照 —— providers / aliases 可能被并发写线程重绑
             for pname, pc in list(pm.cloud.providers.items()):
