@@ -1,0 +1,28 @@
+# InferFabric CI（#74）：unit 套件双平台自动回归兜底。
+# - 干净环境 pip install 兜住 requirements 漏依赖（#65 类）；
+# - 双平台兜住「某平台稳定失败」（#44 类）；
+# - unit 不依赖 GPU/网络；integration/operational 不进 CI（本地/双端基线覆盖）。
+# workflow_dispatch 供对端按需手动复跑（#44/#23 联动）。
+name: tests
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  unit:
+    name: unit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies (clean env, #65 backstop)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest==9.2.0
+      - name: Run unit suite
+        run: pytest tests/unit -q
