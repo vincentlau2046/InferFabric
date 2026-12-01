@@ -29,7 +29,8 @@
 ## 发布纪律
 
 - P0 通过前不打 `v7.12.26` tag；tag 属发布动作，与部署同门禁（需求评估 → tag → 重启 → 重启后检查）。
-- 生产 Mac 网关 **7.12.36**（2026-12-01 部署，tag `v7.12.36` → `d50957e`；`iff-post-restart-check.sh` PASS：/health 7.12.36、注册表非空、云端 discovery 18 模型成功行）。内容：#119——改价热更新（#118：tag/discover/cloud reload/SIGHUP 四条路径即时刷新计费价格表，改价不再需重启）+ #109 N-1/N-2（NaN 三层防御、tag 文案）。运行时冒烟（隔离端口）：tag 改价 4.6→3.0→2.3 同进程即时重算。
+- 生产 Mac 网关 **7.12.37**（2026-12-01 部署，tag `v7.12.37` → `d483d51`；`iff-post-restart-check.sh` PASS：/health 7.12.37、注册表非空、云端 discovery 18 模型成功行）。内容：#121——cost_of_row 封顶 cached = min(cached, tin)（#109 I-2，用户裁决改语义，异常行缓存折扣不超真实行量级）+ I-3 cache_write 口径披露（STATUS 已知边界第 4 条）。#109 五项全部闭环，issue 已关。
+- 7.12.36（2026-12-01 部署，tag `v7.12.36` → `d50957e`；`iff-post-restart-check.sh` PASS：/health 7.12.36、注册表非空、云端 discovery 18 模型成功行）。内容：#119——改价热更新（#118：tag/discover/cloud reload/SIGHUP 四条路径即时刷新计费价格表，改价不再需重启）+ #109 N-1/N-2（NaN 三层防御、tag 文案）。运行时冒烟（隔离端口）：tag 改价 4.6→3.0→2.3 同进程即时重算。
 - 7.12.35（2026-12-01 部署，tag `v7.12.35` → `cf0b0a3`；`iff-post-restart-check.sh` PASS：/health 7.12.35、注册表非空、云端 discovery 26 模型成功行；生产端 `GET /` 确认新 Dashboard 标记在场——apply 翻转 `.on` 高亮代码 ×7，/api/snapshot 顶层 served_name 在场）。内容：热修 #116——二级 Tab 可视高亮跟随选择（路由/模型/云端厂商 chips 三处），能力包托管模型显示有效路由名（内部 pack- 名收进 title）。
 - 7.12.34（2026-12-01 部署，tag `v7.12.34` → `c0e7f3d`；`iff-post-restart-check.sh` PASS：/health 7.12.34、注册表非空、云端 discovery 24 模型成功行；生产端 `GET /` 确认新 Dashboard 标记在场）。重启前运行版本实测为 7.12.29（STATUS 的 7.12.27 行为旧记录）。此前 7.12.25→7.12.26 的候选代码在补验前未上线，未打 `v7.12.26` tag；7.12.28–7.12.33 各版本均未单独部署，随 7.12.34 一并上线。
 
