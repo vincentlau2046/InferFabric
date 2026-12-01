@@ -612,8 +612,12 @@ class TestLatencyEventsEndpoints:
         from inferfabric.model_pool.pool_forward import CooldownStore
         cd = CooldownStore()
         fp = self._fp(pm)
+        base = time.monotonic()
         for i in range(55):                        # 超每池上限 → 只留最近 50
-            cd.add(fp, now=100.0 + i, reason="cooldown_401")
+            # 注入钟锚定真实 monotonic（相对偏移，非绝对小值）：events()
+            # 快照默认真实 time.monotonic()，绝对小钟在全新 CI VM（uptime
+            # 小于注入值）下 age_s 为负 —— CI run 46695728555 ubuntu RED。
+            cd.add(fp, now=base - 200.0 + i, reason="cooldown_401")
         pm.pool_cooldowns = cd
         h = AdminHandler()
         mp_admin.handle_get_model_pools_events(h, pm)
