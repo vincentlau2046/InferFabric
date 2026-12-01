@@ -54,3 +54,16 @@
 | 配置历史/多版本回滚（跨会话） | 留白 Phase 2 | 本期为会话内单步回滚 |
 | 延迟迷你图（候选行 TTFT/TPOT 趋势） | 留白 Phase 2 | 用户决策：内嵌候选行 |
 | 真实探测（PROBED 证据）出网授权 | 留白 | 独立任务（同 v7.0.0 STATUS） |
+
+## 后续：#123 删除 provider 级联清理池候选（7.12.38）
+
+- **DELETE /admin/cloud/providers** 成功落盘后 `purge_candidates(kind==cloud and provider==name)`，
+  响应带 `pool_candidates_purged` / `pool_revision`；清理失败带 `pool_purge_error`
+  不静默（provider 已删不回滚，对齐模型卸载路径既有契约）。
+- **POST /admin/cloud/reload** 成功后 `pool_registry.reload_from_disk()` ——
+  provider 变更（含手编 YAML）立即反映到路由快照；否则运行中快照仍选中
+  已删 provider 候选（401/429 → 503 All targets failed）。
+- 留白（issue 建议第 3/4 条）：CAS 写入时 provider 存在性校验、面板 issues
+  显著展示 + 一键清理 —— 另行排期。
+- 验证：`tests/unit/proxy/test_provider_delete_pool_cascade.py` 4 例 RED→GREEN
+  （purge 计数/失败上报/404 不触发/reload 重编译）；全量 3400 passed。
