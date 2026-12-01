@@ -236,7 +236,8 @@ class TestCloudDiscoverHandler:
             model_specs={"glm-5.3": {}, "glm-5.3-flash": {}},
         )
         monkeypatch.setattr(cd, "_discover_provider", lambda cfg: [])
-        pm = SimpleNamespace(cloud=cd, _cloud_discovered=False)
+        pm = SimpleNamespace(cloud=cd, _cloud_discovered=False,
+                            refresh_metrics_prices=lambda: True)  # #118 接线
 
         h = ProxyHandler.__new__(ProxyHandler)
         h._sent = []
@@ -344,7 +345,8 @@ class TestCloudReloadHandlerFloor:
         cd._config_path = cfg_path
         # 事故条件：抓取失败（None）≠ 上游 0 模型
         monkeypatch.setattr(cd, "_discover_provider", lambda cfg: None)
-        pm = SimpleNamespace(cloud=cd, _cloud_discovered=False)
+        pm = SimpleNamespace(cloud=cd, _cloud_discovered=False,
+                            refresh_metrics_prices=lambda: True)  # #118 接线
 
         h = ProxyHandler.__new__(ProxyHandler)
         h._sent = []

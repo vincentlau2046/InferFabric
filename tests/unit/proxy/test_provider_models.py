@@ -62,7 +62,10 @@ def _make_pm(tmp_path):
         CloudModel(model_id="deepseek-v4-flash", provider="openai-x", discovered_at=time.time()),
     ]
 
-    pm = SimpleNamespace(cloud=cd)
+    pm = SimpleNamespace(cloud=cd,
+                         # #118：handler 在写操作后同步计费价格表；
+                         # 本文件不断言价格面，接 no-op 即可
+                         refresh_metrics_prices=lambda: True)
     return pm, cd, cfg_path
 
 

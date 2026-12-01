@@ -24,10 +24,13 @@ def build_config_reloader(mgr, auth=None, cloud=None) -> "ConfigReloader":
     agent_registry / pool_registry 而分叉。
 
     mgr: ProxyManager（.mgr/.auth/.cloud/.agent_registry/.pool_registry 属性）。
+    price_refresher（#118）：cloud 重载成功后刷新计费价格表 —— 此前
+    SIGHUP 改价不进计价管线，/api/metrics 按旧价计到重启。
     """
     return ConfigReloader(mgr.mgr, auth=auth, cloud=cloud,
                           registry=getattr(mgr, "agent_registry", None),
-                          pool_registry=getattr(mgr, "pool_registry", None))
+                          pool_registry=getattr(mgr, "pool_registry", None),
+                          price_refresher=getattr(mgr, "refresh_metrics_prices", None))
 
 
 class ConfigReloader:
@@ -40,12 +43,14 @@ class ConfigReloader:
 
     def __init__(self, mgr: "ModelManager", auth: "AuthManager" = None,
                  cloud: "CloudDiscovery" = None, registry=None,
-                 pool_registry=None):
+                 pool_registry=None, price_refresher=None):
         self._mgr = mgr
         self._auth = auth
         self._cloud = cloud
         self._registry = registry
         self._pool_registry = pool_registry
+        # #118：cloud 重载成功后刷新计费价格表（None = 未接线，跳过）
+        self._price_refresher = price_refresher
         self._last_reload = 0.0
         self._cooldown = 5.0  # seconds
 
@@ -91,11 +96,23 @@ class ConfigReloader:
                 failed.append("auth")
                 log.error("ConfigReloader: auth reload failed: %s", e)
         if self._cloud:
+            cloud_ok = False
             try:
                 self._cloud.reload()
+                cloud_ok = True
             except Exception as e:
                 failed.append("cloud")
                 log.error("ConfigReloader: cloud reload failed: %s", e)
+            # #118：仅在 cloud 重载成功后刷新价格表 —— 失败时注册表陈旧，
+            # 刷新会用旧数据覆盖当前价格表（方向错误）
+            if cloud_ok and self._price_refresher:
+                try:
+                    if self._price_refresher() is False:
+                        failed.append("prices")
+                        log.error("ConfigReloader: price refresh reported failure")
+                except Exception as e:
+                    failed.append("prices")
+                    log.error("ConfigReloader: price refresh failed: %s", e)
         if self._registry:
             try:
                 if not self._registry.reload():

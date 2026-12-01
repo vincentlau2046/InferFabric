@@ -72,3 +72,20 @@
 2. `CloudModelPrice.price_cache_hit=0` 与「显式免费缓存」不可区分（见口径节，
    刻意取舍）；若未来出现免费缓存厂商，需引入显式 null 三态。
 3. `cloud_presets.yaml` 预设模板未加缓存价示例（运行时按模型配置，预设可后续补充）。
+
+## 后续：#118 改价热更新 + #109 N-1/N-2（7.12.36）
+
+- **#118 热更新缺口修复**：`ProxyManager.refresh_metrics_prices()` 为统一同步点；
+  tag 写操作、`/admin/cloud/discover`、`/admin/cloud/reload`（同根因补充）、
+  `ConfigReloader.reload_all`（仅 cloud 重载成功后；刷新失败如实上报 `prices` 域）
+  四条路径均即时刷新聚合器价格表，改价不再需重启。
+- **#109 N-1**：tag 空操作文案列出全部可接受键（含三个价格键）。
+- **#109 N-2**：NaN/Inf 三层防御 —— handler 400（`must be finite`）、
+  `update_model_spec` ValueError 兜底、`_load_price_config` 模块级 `_finite_or_zero`
+  压 0（防手编 YAML `.nan` 污染成本字段 + 永久作废报告缓存）。
+- 验证：`tests/unit/proxy/test_price_hot_reload.py` 17 例 RED→GREEN；
+  全量 3395 passed；隔离端口（18927）+ 临时 state dir 运行时冒烟：
+  discover 后 cost 0→4.6 即刻生效，tag 改价 4.6→3.0→2.3 同进程即时重算
+  （与手算口径逐位吻合），NaN/空 tag 400 文案实测。
+- 遗留：#109 I-2（cached>tin 钳制语义）待用户裁决；I-3（Anthropic cache_write
+  1.25× 口径）待补文档或修。
