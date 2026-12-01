@@ -106,9 +106,12 @@ def cost_of_row(prices: dict, row: Mapping) -> float:
     pch = getattr(p, "price_cache_hit", 0.0) or 0.0
     if pch <= 0:
         pch = p.price_input  # 未配置缓存价 → 命中部分按输入价（保守，不漂移）
+    # #109 I-2（用户裁决 2026-12-01）：封顶 cached = min(cached, tin) ——
+    # 异常行（cached > tin）的缓存折扣不得超出真实行 token 量级；
+    # 现状会给不存在的 token 按缓存价计（pch ≪ price_input 时少计账）。
+    if cached > tin:
+        cached = tin
     uncached = tin - cached
-    if uncached < 0:
-        uncached = 0  # 防御：异常行 cached > tin 不产生负输入成本
     return ((uncached / 1e6) * p.price_input
             + (cached / 1e6) * pch
             + (tout / 1e6) * p.price_output)
