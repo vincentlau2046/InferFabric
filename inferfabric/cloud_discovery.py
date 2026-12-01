@@ -11,6 +11,7 @@ v4.6.0: 模型能力属性 (context_window, max_output_tokens 等)
 
 import hashlib
 import logging
+import math
 import os
 import re
 import time
@@ -593,7 +594,11 @@ class CloudDiscovery:
                     if v is None or v == "":
                         spec.pop(k, None)
                     else:
-                        spec[k] = float(v)
+                        fv = float(v)
+                        if not math.isfinite(fv):
+                            # #109 N-2 兜底：绕过 handler 的直调也挡 NaN/Inf
+                            raise ValueError(f"{k} must be finite, got {v!r}")
+                        spec[k] = fv
             self._rebuild_provider_registry(provider, cfg)
         return self._routable_count(provider)
 

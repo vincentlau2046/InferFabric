@@ -2829,6 +2829,9 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         pm._cloud_discovered = True
         # Restart polling after reload (reload stops the old polling thread)
         pm.cloud.start_polling()
+        # #118：热加载后同步计费价格表 —— 手编 YAML 改价走此入口，
+        # 不刷新则 /api/metrics 按旧价计到重启
+        pm.refresh_metrics_prices()
         # 双键注册表只数短名键（与 discover 一致，避免计数膨胀）
         unique = sum(1 for k in models if "/" not in k)
         self._send_json({
@@ -2841,6 +2844,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         """POST /admin/cloud/discover — 手动触发模型发现。"""
         models = pm.cloud.discover_all()
         pm._cloud_discovered = True
+        # #118：发现重建注册表后同步计费价格表（手动刷新入口）
+        pm.refresh_metrics_prices()
         # 注册表是双键（短名 + provider/ 前缀）——只数短名键，避免把 4 个模型报成 8
         unique = {k: m for k, m in models.items() if "/" not in k}
         self._send_json({
@@ -3839,11 +3844,17 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 elif isinstance(val, bool) or not isinstance(val, (int, float)):
                     self._send_json({"error": f"'{key}' must be a number"}, 400)
                     return
+                elif not math.isfinite(float(val)):
+                    # #109 N-2：json.loads 接受裸 NaN/Infinity —— 非有限价格
+                    # 流入 cost_of_row 会污染全部成本字段并永久作废报告缓存
+                    self._send_json({"error": f"'{key}' must be finite"}, 400)
+                    return
                 else:
                     caps[key] = float(val)
         if action == "tag" and not caps:
-            self._send_json({"error": "tag requires supports_vision and/or "
-                                      "supports_tools"}, 400)
+            self._send_json({"error": "tag requires at least one key: supports_vision/"
+                                      "supports_tools/context_window/max_output_tokens/"
+                                      "price_input/price_output/price_cache_hit"}, 400)
             return
         try:
             if action == "enable":
@@ -3876,6 +3887,9 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                       action, provider, model, e)
             self._send_json({"error": "Failed to save config", "detail": str(e)}, 500)
             return
+        # #118：注册表重建后同步计费价格表 —— 此前唯一刷新点在启动 discovery，
+        # 改价后 /api/metrics 与 monitor_report 按旧价计费直至重启
+        pm.refresh_metrics_prices()
         self._send_json({"status": "ok", "provider": provider, "model": model,
                          "action": action, "routable_count": count})
 

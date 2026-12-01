@@ -6,6 +6,7 @@ Extracted from proxy.py for modularity.
 
 import itertools
 import json as _json
+import math
 import uuid
 import logging
 import os
@@ -68,6 +69,20 @@ def console_origins():
             not configured or any(not o.startswith("https://") for o in origins)):
         raise ValueError("Remote console requires explicit HTTPS IFF_CONSOLE_ORIGINS")
     return origins
+
+
+def _finite_or_zero(v) -> float:
+    """#109 N-2 兜底：非有限价格（手编 YAML .nan/.inf）压为未配置（0）。
+
+    NaN 流入 cost_of_row 会污染全部成本字段并永久作废 monitor_report
+    缓存（NaN != NaN → 指纹不稳）。写路径（handler/update_model_spec）
+    已挡，本层防直编 YAML。模块级函数：_load_price_config 的既有测试
+    以 SimpleNamespace 直调，不做实例方法查找。"""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    return f if math.isfinite(f) else 0.0
 
 
 class ProxyManager:
@@ -446,6 +461,21 @@ class ProxyManager:
             log.warning("Failed to load iff.yaml — using defaults", exc_info=True)
             return {}
 
+    def refresh_metrics_prices(self) -> bool:
+        """注册表重建后刷新计费价格表（#118：改价/发现/重载即时生效）。
+
+        此前全仓唯一刷新点在启动 discovery，tag 改价 / 手动 discover /
+        SIGHUP reload 均不触达 → /api/metrics 与 monitor_report 按旧价
+        计费至下次重启。本方法为三条路径共用的同步点；失败不致命
+        （下一次成功刷新自愈），返回 False 供调用方诚实上报。
+        """
+        try:
+            self.metrics.update_prices(self._load_price_config())
+            return True
+        except Exception as e:
+            log.warning("Failed to refresh metrics prices: %s", e)
+            return False
+
     def _load_price_config(self) -> dict[str, CloudModelPrice]:
         """从 cloud_provider.yaml 加载价格配置（cloud_models + provider model_specs）"""
         prices = {}
@@ -455,26 +485,28 @@ class ProxyManager:
                 for model_id, model in self.cloud.cloud_models.items():
                     if "/" in model_id:
                         continue  # 跳过 provider-prefixed 键
-                    if (model.price_input > 0 or model.price_output > 0
-                            or model.price_cache_hit > 0):
+                    pi = _finite_or_zero(model.price_input)
+                    po = _finite_or_zero(model.price_output)
+                    pch = _finite_or_zero(model.price_cache_hit)
+                    if pi > 0 or po > 0 or pch > 0:
                         prices[model_id] = CloudModelPrice(
-                            price_input=model.price_input,
-                            price_output=model.price_output,
-                            price_cache_hit=model.price_cache_hit,
+                            price_input=pi,
+                            price_output=po,
+                            price_cache_hit=pch,
                         )
                 # 回退：从 provider model_specs 补充（尚未注册为 CloudModel 的）
                 for _pname, pcfg in self.cloud._providers.items():
                     for mid, spec in pcfg.model_specs.items():
                         if mid in prices:
                             continue
-                        pi = spec.get("price_input", 0)
-                        po = spec.get("price_output", 0)
-                        pch = spec.get("price_cache_hit", 0)
+                        pi = _finite_or_zero(spec.get("price_input", 0))
+                        po = _finite_or_zero(spec.get("price_output", 0))
+                        pch = _finite_or_zero(spec.get("price_cache_hit", 0))
                         if pi > 0 or po > 0 or pch > 0:
                             prices[mid] = CloudModelPrice(
-                                price_input=float(pi),
-                                price_output=float(po),
-                                price_cache_hit=float(pch or 0),
+                                price_input=pi,
+                                price_output=po,
+                                price_cache_hit=pch,
                             )
         except Exception as e:
             log.warning("Failed to load price config: %s", e)
