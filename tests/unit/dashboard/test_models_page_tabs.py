@@ -196,6 +196,63 @@ class TestEngineTabGrouping:
         assert "m-nin" in panel_span("ninfer")
         assert "m-non" in panel_span("other"), "无 type 模型归入 other，不消失"
 
+    def test_tts_asr_ollama_daemon_labels_normalized(self, run_engine_tabs):
+        """#107：tts_server/asr_server/ollama_daemon 是 models.d 实际 type ——
+        Tab 标签归一（TTS/ASR），不出现 Capitalize 原始名。"""
+        models = [
+            {"name": "tts-qwen3", "mode": "none", "active": False, "type": "tts_server"},
+            {"name": "asr-sensevoice", "mode": "none", "active": False, "type": "asr_server"},
+        ]
+        out = run_engine_tabs(_snapshot(models))
+        tabs = out["tabsHtml"]
+        # 标签后跟 badge span（"TTS <span…"），故断言 ">TTS " 形态
+        assert 'data-tab-id="tts_server"' in tabs and ">TTS " in tabs, tabs[:600]
+        assert 'data-tab-id="asr_server"' in tabs and ">ASR " in tabs
+        for raw in ("Tts_server", "Asr_server"):
+            assert raw not in tabs, f"原始类型名 {raw} 不得出现在 Tab 上"
+
+    def test_ollama_daemon_merges_into_ollama_group(self, run_engine_tabs):
+        """#107 归属裁决（用户 2026-12-01 批合并方案）：ollama 与 ollama_daemon
+        同组同 Tab（组键 ollama），badge 计数合并，不出现双形态分裂。"""
+        models = [
+            {"name": "ollama-c", "mode": "shared", "active": True, "type": "ollama"},
+            {"name": "ollama-daemon", "mode": "none", "active": False, "type": "ollama_daemon"},
+        ]
+        out = run_engine_tabs(_snapshot(models))
+        tabs = out["tabsHtml"]
+        assert tabs.count('data-tab-id="ollama"') >= 1
+        assert 'data-tab-id="ollama_daemon"' not in tabs, "不得单独出 Ollama Daemon Tab"
+        assert "Ollama_daemon" not in tabs, "原始类型名不得出现"
+        panels = out["panelsHtml"]
+        ollama_panel = panels[panels.find('id="modelstab-panel-ollama"'):
+                              panels.find('id="modelstab-panel-', panels.find('id="modelstab-panel-ollama"') + 1)]
+        assert "ollama-c" in ollama_panel and "ollama-daemon" in ollama_panel, \
+            "两种形态的模型须落同一面板"
+
+    def test_default_selection_includes_ollama_daemon_running(self, run_engine_tabs):
+        """#107：仅 ollama_daemon 运行 → 默认选中其组（ollama），
+        不得落入未知引擎字母序区。"""
+        models = [{"name": "ollama-daemon", "mode": "shared", "active": True,
+                   "type": "ollama_daemon"}]
+        out = run_engine_tabs(_snapshot(models))
+        assert 'aria-selected="true" tabindex="0" data-tab-id="ollama"' in out["tabsHtml"], \
+            out["tabsHtml"][:600]
+
+    def test_engine_order_covers_registered_types(self, run_engine_tabs):
+        """#107 防再漂移：ENGINE_ORDER 组键集合 ⊇ config._ENGINE_ATTR 全部
+        注册 type 归组后的集合（ollama_daemon → ollama 组）；死亡键
+        'tts'/'asr'（对应注册 type 实为 tts_server/asr_server）不得残留。"""
+        from inferfabric.config import ModelConfig
+        group_keys = {"ollama" if k == "ollama_daemon" else k
+                      for k in ModelConfig._ENGINE_ATTR}
+        src = INFERENCE_JS.read_text(encoding="utf-8")
+        m = __import__("re").search(r"var ENGINE_ORDER = \[([^\]]+)\]", src)
+        assert m, "ENGINE_ORDER 定义未找到"
+        order_keys = {s.strip().strip("'\"") for s in m.group(1).split(",")}
+        assert group_keys <= order_keys, f"固定序缺注册组键: {group_keys - order_keys}"
+        assert "tts" not in order_keys and "asr" not in order_keys, \
+            "ENGINE_ORDER 残留不存在的 'tts'/'asr' 死键"
+
 
 class TestDefaultSelection:
     def test_running_engine_wins_over_first(self, run_engine_tabs):

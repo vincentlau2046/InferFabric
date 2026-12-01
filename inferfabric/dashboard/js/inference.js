@@ -53,7 +53,7 @@
   var ENGINE_LABEL = {
     vllm: 'vLLM', sglang: 'SGLang', ninfer: 'NInfer',
     ollama: 'Ollama', llama_cpp: 'llama.cpp', comfyui: 'ComfyUI',
-    tts: 'TTS', asr: 'ASR',
+    tts_server: 'TTS', asr_server: 'ASR',
   };
 
   function engineLabel(type) {
@@ -257,14 +257,22 @@
    * - 默认选中 = 固定序中第一个含运行/休眠模型的引擎 → 第一个存在引擎 → cloud；
    * - 持久化 iff_models_tab；分类消失回退默认；单一分类隐藏 Tab 栏；
    * - 切换零取数（bind 只翻 DOM + 持久化）。 */
+  // #107：固定序用真实注册 type 的组键（config._ENGINE_ATTR 归组后全集，
+  // 防再漂移的断言见 test_models_page_tabs.py）。tts_server/asr_server 是
+  // models.d 实际 type（'tts'/'asr' 是不存在的死键）；ollama_daemon 归组
+  // 到 ollama（用户裁决 2026-12-01：合并方案，双形态不分裂）。
   var ENGINE_ORDER = ['ninfer', 'vllm', 'sglang', 'llama_cpp', 'ollama',
-                      'comfyui', 'tts', 'asr'];
+                      'comfyui', 'tts_server', 'asr_server'];
   var _activeTab = null;   // 模块态：轮询重建的恢复源（优先于存储）
+
+  function engineGroupKey(type) {
+    return type === 'ollama_daemon' ? 'ollama' : type;
+  }
 
   function modelEngine(m, servicesInfo) {
     var info = servicesInfo && servicesInfo[m.name];
     var t = (info && info.type) || m.type || '';
-    return t || 'other';
+    return engineGroupKey(t || 'other');
   }
 
   function engineSort(a, b) {

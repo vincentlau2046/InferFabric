@@ -34,6 +34,7 @@
 
   var ENGINE_LABEL = {
     vllm: 'vLLM', llama_cpp: 'llama.cpp',
+    tts_server: 'TTS', asr_server: 'ASR', ollama_daemon: 'Ollama',  // #107
   };
 
   function engineLabel(type) {

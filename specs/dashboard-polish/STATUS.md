@@ -35,3 +35,15 @@
 - 7.12.34（2026-12-01 部署，tag `v7.12.34` → `c0e7f3d`；`iff-post-restart-check.sh` PASS：/health 7.12.34、注册表非空、云端 discovery 24 模型成功行；生产端 `GET /` 确认新 Dashboard 标记在场）。重启前运行版本实测为 7.12.29（STATUS 的 7.12.27 行为旧记录）。此前 7.12.25→7.12.26 的候选代码在补验前未上线，未打 `v7.12.26` tag；7.12.28–7.12.33 各版本均未单独部署，随 7.12.34 一并上线。
 
 不在范围：更换六区导航、改模型路由策略、生产库迁移、新增特权 GPU 探针。
+## #107 引擎词表归一（7.12.39）
+
+- `ENGINE_ORDER` 改用真实注册组键（`config._ENGINE_ATTR` 全集）：
+  `tts_server`/`asr_server` 替换不存在的死键 `'tts'/'asr'`；`ollama_daemon`
+  经 `engineGroupKey()` 归组到 `ollama`（用户裁决 2026-12-01：合并方案，
+  双形态不分裂、badge 合并、不参与默认选中的缺陷随之消除）。
+- `ENGINE_LABEL` 三处（inference/overview/deploy）补 `tts_server:'TTS'`、
+  `asr_server:'ASR'`、`ollama_daemon:'Ollama'` —— 状态页 badge、部署页
+  不再露出 Capitalize 原始名。
+- 测试：test_models_page_tabs.py 4 例 RED→GREEN（标签归一 / 组合并不
+  分裂 / 默认选中覆盖 ollama_daemon / ENGINE_ORDER ⊇ 注册组键防漂移）；
+  浏览器门禁样本补三类真实 type + 原始名禁现断言，8/8 PASS；全量 3404。
