@@ -30,6 +30,13 @@ def _third_party_top_level_imports() -> set[str]:
     函数内第三方懒加载同样必须声明，故不设缩进上限）。"""
     mods: set[str] = set()
     for py in _PKG.rglob("*.py"):
+        # 排除 vendored 快照（CLAUDE.md：_deps 运行时 vendored、untracked、
+        # 非 requirements 声明对象 —— aiohttp 内部 import pytest/brotli/
+        # gunicorn 等属上游自身依赖）。注意：worktree 里 _deps 常为指向
+        # 主检出 _deps 的符号链接，rglob 不穿符号链接目录 → 在 worktree
+        # 验收会假绿；主检出（真实目录）才会暴露本分支初版漏排的缺陷。
+        if py.relative_to(_PKG).parts[0] == "_deps":
+            continue
         tree = ast.parse(py.read_text(encoding="utf-8"),
                          filename=str(py))
         for node in ast.walk(tree):
