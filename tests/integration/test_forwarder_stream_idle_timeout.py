@@ -1,5 +1,9 @@
 """forwarder committed 流超时与池剩余预算解耦（7.11.4 离线修复）。
 
+#42 分层处置：本文件绑真实 localhost socket + sleep（超时语义只存在于
+真实 socket，不 mock），违反 unit 层「无网络」约定 —— 挪至 integration
+（`pytest tests/unit/` 不再运行；`pytest tests/integration/` 覆盖）。
+
 根因（2026-11-24 定位 + request_log 独立复核：90 条 error=upstream_http_200
 + tokens_in=0，62 条落 55–95s 时长窗，69 条集中 pool:max/cloud:tathr/gpt-6.2-sol）：
 池路径把「deadline 剩余预算」当 urlopen/HTTPConnection 的 timeout 下发——
@@ -101,6 +105,7 @@ def test_cloud_committed_stream_reads_use_idle_timeout_not_remaining():
     finally:
         srv.shutdown()
         t.join(timeout=2)
+        srv.server_close()   # #42：释放监听 socket（原只 shutdown 不 close）
 
 
 def test_local_committed_stream_survives_silence_longer_than_remaining():
@@ -122,3 +127,4 @@ def test_local_committed_stream_survives_silence_longer_than_remaining():
     finally:
         srv.shutdown()
         t.join(timeout=2)
+        srv.server_close()   # #42：释放监听 socket（原只 shutdown 不 close）

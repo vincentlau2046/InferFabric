@@ -180,6 +180,30 @@ def read_body(handler):
 # ── Stream forwarding ──
 
 
+# #42：提交后 socket idle 的本地默认（原双处硬编码 300 收敛为单一常量）——
+# forwarder 两处（make_conn 非池缺省 / 本地 Anthropic relax）与
+# chat_handlers._forward_request_ex 共用；monkeypatch 本常量即改全部生效值
+LOCAL_STREAM_IDLE_TIMEOUT = 300
+
+
+def _effective_post_commit_idle(idle_timeout, remaining=None):
+    """committed 后 socket idle 超时的统一取值。
+
+    = max(remaining, idle_timeout)：deadline 更长时不得被 idle 常量或
+    provider timeout 静默收紧（#41 审查 nit：原实现云端取 provider_cfg.timeout、
+    本地硬编码 300，deadline 更长时反向缩短保护窗）。idle_timeout 未配置
+    （None，如云端 provider 未设 timeout）→ 本地默认 + warning —— 此前
+    float(None) TypeError 被 except 吞掉，relax 静默失效（#42）。
+    """
+    if idle_timeout is None:
+        log.warning("post-commit idle timeout not configured — falling back "
+                    "to LOCAL_STREAM_IDLE_TIMEOUT=%ss", LOCAL_STREAM_IDLE_TIMEOUT)
+        idle_timeout = LOCAL_STREAM_IDLE_TIMEOUT
+    if remaining is not None:
+        return max(remaining, idle_timeout)
+    return idle_timeout
+
+
 def _relax_post_commit_timeout(resp, idle_timeout, sock=None) -> None:
     """committed 流读取与池剩余预算解耦（2026-11-24 流截断根因）。
 
@@ -190,20 +214,28 @@ def _relax_post_commit_timeout(resp, idle_timeout, sock=None) -> None:
     mid-response；request_log 90 条 upstream_http_200+tokens_in=0 实证）。
 
     headers 已到（即将转发客户端）后把 socket 超时重置为独立 idle timeout
-    （云端 = provider timeout，本地 = 既有 300s）；committed 前的
-    connect/headers 阶段仍由剩余预算保护（排队堆积防线，语义不变）。
-    CPython 内部结构拿不到时静默保留原超时（退回旧行为，不阻断转发）。
+    （经 _effective_post_commit_idle：max(remaining, idle)，未配置回退本地
+    默认）；committed 前的 connect/headers 阶段仍由剩余预算保护（排队堆积
+    防线，语义不变）。CPython 内部结构拿不到时记 debug 并保留原超时
+    （退回旧行为，不阻断转发）—— #42：不再静默。
     """
     target = sock
     if target is None:
         try:
             target = resp.fp.raw._sock    # urllib HTTPResponse: fp → SocketIO._sock
         except Exception:
+            log.debug("post-commit relax: cannot reach upstream socket "
+                      "(non-standard response object) — keeping original timeout")
             return
     try:
+        if idle_timeout is None:
+            log.warning("post-commit relax: idle_timeout is None — falling "
+                        "back to LOCAL_STREAM_IDLE_TIMEOUT=%ss",
+                        LOCAL_STREAM_IDLE_TIMEOUT)
+            idle_timeout = LOCAL_STREAM_IDLE_TIMEOUT
         target.settimeout(float(idle_timeout))
-    except Exception:
-        pass
+    except Exception as e:
+        log.debug("post-commit relax failed (keeping original timeout): %s", e)
 
 
 def pipe_stream_response(handler, resp, sse_buf=None):
@@ -433,8 +465,13 @@ def forward_to_cloud(handler, data, provider_cfg, cloud_model, protocol="openai"
                 committed = True   # headers 即将发出 — 此后失败不可重放（§6.4）
                 if timeout is not None:
                     # committed 后流读取解耦剩余预算（2026-11-24 截断根因）；
-                    # timeout=None（非池路径）保持 PR-14 原行为
-                    _relax_post_commit_timeout(resp, provider_cfg.timeout)
+                    # timeout=None（非池路径）保持 PR-14 原行为。
+                    # #42：idle = max(remaining, provider timeout) —— deadline
+                    # 更长时不得被 provider timeout 收紧；未配置（None）→
+                    # 本地默认 + 日志（不再 float(None) 静默失效）
+                    _relax_post_commit_timeout(
+                        resp, _effective_post_commit_idle(provider_cfg.timeout,
+                                                          remaining=timeout))
                 sse_buf = SSELineBuffer(first_token_ttft_cb(handler))
                 pipe_stream_response(handler, resp, sse_buf)
                 return CloudResult(
@@ -586,9 +623,11 @@ def forward_anthropic_local(handler, pm, data, auth_header, model_obj, original_
     for attempt in range(1 if suppress_client_errors else UPSTREAM_LOCAL_RETRIES + 1):
         conn = None
         try:
-            # timeout = 池路径剩余预算（终审 #7）；None = 既有 300s（PR-14 原行为）
+            # timeout = 池路径剩余预算（终审 #7）；None = 既有 300s（PR-14 原行为，
+            # #42 收敛为 LOCAL_STREAM_IDLE_TIMEOUT 单一常量）
             conn = HTTPConnection("127.0.0.1", model_obj.port,
-                                  timeout=timeout if timeout is not None else 300)
+                                  timeout=(timeout if timeout is not None
+                                           else LOCAL_STREAM_IDLE_TIMEOUT))
             conn.request("POST", "/v1/messages", body=body,
                          headers={"Content-Type": "application/json"})
             resp = conn.getresponse()
@@ -647,9 +686,13 @@ def forward_anthropic_local(handler, pm, data, auth_header, model_obj, original_
                 # （message_start 是 metadata 前言，不算 token）
                 committed_status = resp.status   # headers 即将发出（§6.4）
                 if timeout is not None:
-                    # committed 后流读取解耦剩余预算（2026-11-24 截断根因，
-                    # idle = 既有非池路径 300s）；None 保持 PR-14 原行为
-                    _relax_post_commit_timeout(resp, 300, sock=conn.sock)
+                    # committed 后流读取解耦剩余预算（2026-11-24 截断根因）；
+                    # None 保持 PR-14 原行为。#42：max(remaining, idle 常量)
+                    _relax_post_commit_timeout(
+                        resp,
+                        _effective_post_commit_idle(LOCAL_STREAM_IDLE_TIMEOUT,
+                                                    remaining=timeout),
+                        sock=conn.sock)
                 sse_buf = SSELineBuffer(first_token_ttft_cb(handler))
                 pipe_stream_response(handler, resp, sse_buf)
                 handler._usage = dict(sse_buf.usage)
