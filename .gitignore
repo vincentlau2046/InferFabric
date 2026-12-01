@@ -25,3 +25,10 @@ vault/
 
 # Dashboard screenshot exports (root-level PNGs)
 /*.png
+
+# #75 仓库卫生：瞬态产物与私有笔记不得入库
+cufile.log
+memory/
+# 基准原始时间戳产物不入库（保留 baseline-v*.md 汇总）
+benchmarks/baseline-*
+!benchmarks/baseline-v*.md
