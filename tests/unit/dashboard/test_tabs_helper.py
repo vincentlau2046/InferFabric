@@ -27,8 +27,15 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 
 /* ── 假元素：UITabs 只需 attrs/角色查询/焦点计数/hidden ── */
 function fakeEl(tag, attrs) {
+  const classes = new Set(String((attrs && attrs.class) || '').split(/\s+/).filter(Boolean));
   return {
     tag, attrs: Object.assign({}, attrs), hidden: false, focusCount: 0,
+    classList: {
+      add: (...cs) => cs.forEach((c) => classes.add(c)),
+      remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+      toggle: (c, on = !classes.has(c)) => { if (on) classes.add(c); else classes.delete(c); },
+      contains: (c) => classes.has(c),
+    },
     setAttribute(k, v) { this.attrs[k] = String(v); },
     getAttribute(k) { return (k in this.attrs) ? this.attrs[k] : null; },
     focus() { this.focusCount++; },
@@ -99,7 +106,8 @@ if (input.case === 'render') {
   out.panelsHidden = panels.map(p => p.hidden);
   out.wrote = storeCalls.set.filter(([k]) => k === 'iff_t');
 } else if (input.case === 'bind_click') {
-  const tabs = ['a', 'b'].map(id => fakeEl('button', { 'data-tab-id': id, role: 'tab' }));
+  const tabs = ['a', 'b'].map((id, i) => fakeEl('button', { 'data-tab-id': id, role: 'tab',
+    class: i === 0 ? 'pg-tab on' : 'pg-tab' }));
   const panels = ['a', 'b'].map(id => fakeEl('div', { role: 'tabpanel', 'data-tab-id': id }));
   const c = fakeContainer(tabs, panels);
   const picks = [];
@@ -112,6 +120,7 @@ if (input.case === 'render') {
   clk({ target: { getAttribute: () => null } });  // 空白区：忽略
   out.picks = picks;
   out.aria = tabs.map(t => ({id: t.attrs['data-tab-id'], selected: t.attrs['aria-selected']}));
+  out.onCls = tabs.map(t => t.classList.contains('on'));
 } else if (input.case === 'bind_click_badge') {
   // 终审 I1：tab 按钮内 badge span 是真实点击热区 —— 委托必须爬 DOM
   const tabs = ['a', 'b'].map(id => fakeEl('button', { 'data-tab-id': id, role: 'tab' }));
@@ -145,12 +154,14 @@ if (input.case === 'render') {
   out.aria = tabs.map(t => ({id: t.attrs['data-tab-id'], selected: t.attrs['aria-selected']}));
 } else if (input.case === 'apply_restore') {
   const tabs = ['a', 'b'].map(id => fakeEl('button', { 'data-tab-id': id, role: 'tab',
-    'aria-selected': id === 'a' ? 'true' : 'false', tabindex: id === 'a' ? '0' : '-1' }));
+    'aria-selected': id === 'a' ? 'true' : 'false', tabindex: id === 'a' ? '0' : '-1',
+    class: id === 'a' ? 'pg-tab on' : 'pg-tab' }));
   const panels = ['a', 'b'].map(id => fakeEl('div', { role: 'tabpanel', 'data-tab-id': id }));
   const c = fakeContainer(tabs, panels);
   T.apply(c, 'b');
   out.aria = tabs.map(t => ({id: t.attrs['data-tab-id'], selected: t.attrs['aria-selected'], tabindex: t.attrs.tabindex}));
   out.panelsHidden = panels.map(p => p.hidden);
+  out.onCls = tabs.map(t => t.classList.contains('on'));
 } else {
   throw new Error('unknown case: ' + input.case);
 }
@@ -254,6 +265,12 @@ class TestBindClick:
         aria = {t["id"]: t["selected"] for t in out["aria"]}
         assert aria == {"a": "false", "b": "true"}
 
+    def test_click_moves_visual_highlight(self, run_tabs):
+        """生产实证（7.12.34 截图）：apply 只翻 aria/hidden 不动 .on ——
+        高亮永久停在初始选中 tab，与已切内容分离。"""
+        out = run_tabs("bind_click")
+        assert out["onCls"] == [False, True], "可视高亮必须跟随选择"
+
     def test_click_on_badge_child_targets_tab(self, run_tabs):
         """终审 I1：点 badge span 不丢击 —— 委托爬 closest('[data-tab-id]')。"""
         out = run_tabs("bind_click_badge")
@@ -279,3 +296,4 @@ class TestApplyRestore:
         assert aria["b"]["selected"] == "true" and aria["b"]["tabindex"] == "0"
         assert aria["a"]["selected"] == "false" and aria["a"]["tabindex"] == "-1"
         assert out["panelsHidden"] == [True, False]
+        assert out["onCls"] == [False, True], "apply 也必须翻转可视高亮 .on"

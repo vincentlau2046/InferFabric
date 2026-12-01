@@ -230,6 +230,11 @@
     // C 期契约 §C3：后端未暴露可信启动时刻，不把浏览器打开时间算作模型
     // 运行时长 —— 不显示 uptime，而非显示会话时长冒充。
 
+    // 主名 = 有效路由名（served_name）；pack 托管内部名只进 title 提示
+    var dispName = (detail && detail.served_name && detail.served_name !== name)
+      ? detail.served_name : name;
+    var nameTitle = (dispName !== name) ? ' title="' + escHtml(name) + '"' : '';
+
     var dotCls = sleeping ? 'warn' : 'ok';
     var stateTxt = sleeping ? ('sleeping ' + String(sleepState).toUpperCase()) : 'running';
 
@@ -241,7 +246,7 @@
       '<div class="ov-model">' +
         '<div class="if-card-hdr">' +
           '<span class="status-dot ' + dotCls + '" title="' + escHtml(stateTxt) + '"></span>' +
-          '<span class="if-card-title">' + escHtml(name) + '</span>' +
+          '<span class="if-card-title"' + nameTitle + '>' + escHtml(dispName) + '</span>' +
           '<span class="badge">' + escHtml(engineLabel(type)) + '</span>' +
           (port != null ? '<span class="if-card-sub">端口 <span class="mono">:' + escHtml(port) + '</span></span>' : '') +
         '</div>' +
@@ -666,17 +671,22 @@
           var st = String(h.status || '').toLowerCase();
           if (!name || seen[name]) continue;
           if (!st || (st !== 'ok' && st !== 'success' && st !== 'switched')) continue;
-          var inCatalog = false;
+          var inCatalog = false, served = '';
           for (var k = 0; k < models.length; k++) {
-            if (models[k] && models[k].name === name) { inCatalog = true; break; }
+            if (models[k] && models[k].name === name) {
+              inCatalog = true;
+              served = models[k].served_name || '';
+              break;
+            }
           }
           if (!inCatalog) continue;
           seen[name] = 1;
-          picks.push(name);
+          picks.push({ name: name, disp: (served && served !== name) ? served : name });
         }
         sc.innerHTML = picks.length
           ? '<span class="muted">快速切换：</span>' + picks.map(function (p) {
-              return '<button class="btn btn-sec btn-sm" data-action="goto-inference" data-model="' + escHtml(p) + '">' + escHtml(p) + '</button>';
+              // 文本 = 有效模型名；data-model 仍是内部名（切换动作需要）
+              return '<button class="btn btn-sec btn-sm" data-action="goto-inference" data-model="' + escHtml(p.name) + '" title="' + escHtml(p.name) + '">' + escHtml(p.disp) + '</button>';
             }).join('')
           : '';
       } else {

@@ -198,11 +198,16 @@
           '</dl>';
     }
 
+    // 主名 = 有效路由名（served_name）；内部名（能力包托管为 pack-*）只进
+    // title 提示 —— 用户裁决：界面直接显示有效模型名称，不加 pack 前缀。
+    var dispName = (m.served_name && m.served_name !== name) ? m.served_name : name;
+    var nameTitle = (dispName !== name) ? ' title="' + escAttr(name) + '"' : '';
+
     return '' +
       '<div class="if-card inf-card">' +
         '<div class="if-card-hdr">' +
           '<span class="status-dot ' + dotCls + '" title="' + escHtml(stateTxt) + '"></span>' +
-          '<span class="if-card-title">' + escHtml(name) + '</span>' +
+          '<span class="if-card-title"' + nameTitle + '>' + escHtml(dispName) + '</span>' +
           '<span class="badge">' + escHtml(engineLabel(type)) + '</span>' +
           recBadge +
           poolChips +

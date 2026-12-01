@@ -16,6 +16,7 @@ specs/dashboard-ux-v3/interface-contract.md §C。
 """
 
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -651,6 +652,25 @@ def test_reconcile_200_status_error_not_success(tmp_path):
     assert "已重新校准" not in out["toastText"]
 
 
+def test_active_card_shows_effective_name_not_pack_prefix(tmp_path):
+    """状态页活跃卡主名 = 有效路由名（能力包托管模型不带 pack- 前缀）。"""
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {
+            "active_services": ["pack-llm-bge-m3-1-0-0"],
+            "services_info": {"pack-llm-bge-m3-1-0-0": {"type": "llama_cpp", "port": 8321}},
+            "models": [{"name": "pack-llm-bge-m3-1-0-0", "type": "llama_cpp",
+                        "served_name": "bge-m3", "active": True}],
+            "status": {"active_services": ["pack-llm-bge-m3-1-0-0"],
+                       "services_info": {"pack-llm-bge-m3-1-0-0": {"type": "llama_cpp", "port": 8321}}},
+        }, "renderOverview": True}],
+    })
+    html = out["activeHTML"]
+    assert re.search(r'if-card-title"[^>]*>bge-m3<', html), html[:600]
+    assert not re.search(r'if-card-title"[^>]*>pack-', html)
+    # 控制面动作仍锚定内部名
+    assert 'data-model="pack-llm-bge-m3-1-0-0"' in html or "pack-llm-bge-m3-1-0-0" in html
+
+
 def test_browser_uptime_not_shown_as_model_runtime(tmp_path):
     """C3：无可信启动时刻不把浏览器打开时间算作模型运行时长。"""
     out = _run_harness(tmp_path, {
@@ -854,6 +874,22 @@ def test_idle_shortcuts_use_to_key_and_gate(tmp_path):
     assert "gone-model" not in html, "目录中不存在的模型不得出现"
     assert "gamma" not in html, "error 状态行不得混入"
     assert "beta" not in html, "状态缺失行不得当作成功"
+
+
+def test_idle_shortcut_shows_effective_name_for_pack_models(tmp_path):
+    """空闲快捷项：按钮文本 = 有效模型名；切换动作仍锚定内部名。"""
+    history = [{"timestamp": 1, "from": "idle", "to": "pack-llm-bge-m3-1-0-0",
+                "duration": 1.0, "status": "ok"}]
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"active_services": [], "history": history,
+                                 "models": [{"name": "pack-llm-bge-m3-1-0-0",
+                                             "type": "llama_cpp",
+                                             "served_name": "bge-m3"}]},
+                   "renderOverview": True}],
+    })
+    html = out["shortcuts"] or ""
+    assert ">bge-m3<" in html, html
+    assert 'data-model="pack-llm-bge-m3-1-0-0"' in html, html
 
 
 def test_idle_shortcut_click_navigates_to_inference(tmp_path):

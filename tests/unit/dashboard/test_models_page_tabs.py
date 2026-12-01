@@ -13,6 +13,7 @@
 """
 
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -141,6 +142,31 @@ def run_engine_tabs(tmp_path):
         return json.loads(proc.stdout)
 
     return run
+
+
+class TestPackManagedDisplayName:
+    """能力包托管模型：内部名 pack-<short>-<version>（卸载定位用），
+    有效路由名 = served_name（manifest.model_id）。用户裁决（7.12.34 生产反馈）：
+    界面主名直接显示有效模型名称，不加 pack- 前缀；控制面动作仍走内部名。"""
+
+    def test_card_title_shows_effective_name_not_pack_prefix(self, run_engine_tabs):
+        models = [{"name": "pack-llm-bge-m3-1-0-0", "mode": "shared",
+                   "active": False, "type": "llama_cpp",
+                   "served_name": "bge-m3"}]
+        out = run_engine_tabs(_snapshot(models))
+        html = out["panelsHtml"]
+        assert re.search(r'if-card-title"[^>]*>bge-m3<', html), html[:800]
+        assert not re.search(r'if-card-title"[^>]*>pack-', html), "主名不得带 pack- 前缀"
+        assert 'title="pack-llm-bge-m3-1-0-0"' in html, "内部名留 title 提示"
+        # 控制面动作仍锚定内部名（switch/stop 需要 models.d 注册名）
+        assert 'data-model="pack-llm-bge-m3-1-0-0"' in html, "动作仍用内部名"
+
+    def test_non_pack_models_unchanged(self, run_engine_tabs):
+        """served_name 与内部名一致（或缺失）的模型显示不变。"""
+        models = [{"name": "qwen-local", "mode": "shared", "active": False,
+                   "type": "vllm", "served_name": "qwen-local"}]
+        out = run_engine_tabs(_snapshot(models))
+        assert 'if-card-title">qwen-local<' in out["panelsHtml"]
 
 
 class TestEngineTabGrouping:

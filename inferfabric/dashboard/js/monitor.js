@@ -146,7 +146,15 @@
     if (!el) return;
     var model = activeKpiModel();
     var mLabel = $('monKpiModel');
-    if (mLabel) mLabel.textContent = model ? shortName(model) : '';
+    // 能力包托管模型内部名是 pack-* —— 卡头显示有效路由名（served_name）
+    var disp = model;
+    if (model) {
+      var ms = store.get('models') || [];
+      for (var mi = 0; mi < ms.length; mi++) {
+        if (ms[mi] && ms[mi].name === model && ms[mi].served_name) { disp = ms[mi].served_name; break; }
+      }
+    }
+    if (mLabel) mLabel.textContent = model ? shortName(disp) : '';
     if (!model) {
       _engineCache = null;
       _engineModel = null;
