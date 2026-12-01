@@ -150,7 +150,7 @@
     if (!model) {
       _engineCache = null;
       _engineModel = null;
-      el.innerHTML = '<div class="if-empty mon-kpi-empty">无活跃模型</div>';
+      el.innerHTML = '<div class="if-empty mon-kpi-empty">无活跃模型 · 模型页启动</div>';
       return;
     }
 

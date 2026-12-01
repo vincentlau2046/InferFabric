@@ -101,6 +101,11 @@ function clickInstall(packId) {
     process.exit(0);
   }
 
+  if (input.expect === 'labels') {
+    console.log(JSON.stringify({html: elements.pkStatus.innerHTML}));
+    process.exit(0);
+  }
+
   // 安装 422 → 分类 toast
   fetchResponses['/admin/packs/install'] = {status: input.httpStatus,
                                             body: input.body};
@@ -171,6 +176,30 @@ def test_install_409_without_kind_keeps_legacy_toast(run_packs):
     })
     toast = result["toasts"][0]
     assert "already installed" in toast["message"]   # 原文形态不变
+
+
+def test_terminal_states_render_chinese_labels_and_badges(run_packs):
+    """degraded/removed/available 是 store.py 的合法终态；degraded 属失败邻接，
+    须中文标签 + warn 徽章，不得裸显英文原文、不得当作「安装中」。"""
+    result = run_packs({
+        "expect": "labels",
+        "packs": [
+            {"pack_id": "llm.dg", "pack_version": "1.0.0", "status": "degraded",
+             "stage": "degraded", "sandbox_degraded": True, "installed_at": None,
+             "install_path": "/p/dg", "affected_pools": []},
+            {"pack_id": "llm.rm", "pack_version": "1.0.0", "status": "removed",
+             "stage": "removed", "sandbox_degraded": False, "installed_at": None,
+             "install_path": None, "affected_pools": []},
+            {"pack_id": "llm.av", "pack_version": "1.0.0", "status": "available",
+             "stage": "available", "sandbox_degraded": False, "installed_at": None,
+             "install_path": None, "affected_pools": []},
+        ],
+    })
+    html = result["html"]
+    assert 'badge warn">降级运行' in html, html[:600]
+    assert ">已移除<" in html and ">可用<" in html, html[:600]
+    assert ">degraded<" not in html and ">removed<" not in html, html[:600]
+    assert "安装中 · 降级运行" not in html and "安装中 · 可用" not in html, html[:600]
 
 
 def test_failed_row_download_kind_renders_hint_and_retry(run_packs):

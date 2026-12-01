@@ -35,7 +35,9 @@
   var POLL_MS = 3000;
   var RESERVE_MIN = 1024, RESERVE_MAX = 65536;   // POLICY_MEM_RANGE
 
-  /* 阶段标签：与 packs/installer.py INSTALL_STAGES + failed 一一对应 */
+  /* 阶段标签：与 packs/installer.py INSTALL_STAGES + failed 一一对应；
+     degraded/removed/available 是 store.py 的合法终态（失败邻接的降级
+     运行属终态，不是「安装中」）。 */
   var STAGE_LABELS = {
     preflight: '预检',
     staging: '暂存',
@@ -47,7 +49,13 @@
     gateway_reload: '网关重载',
     installed: '已安装',
     failed: '失败',
+    degraded: '降级运行',
+    removed: '已移除',
+    available: '可用',
   };
+  /* 终态（非进行中）— 不加「安装中 ·」前缀；degraded 需要 warn 强调 */
+  var TERMINAL_STAGES = { installed: true, failed: true, degraded: true,
+                          removed: true, available: true };
 
   var _catalog = null;      // 目录缓存（惰性加载）
   var _catalogLoading = false;
@@ -112,9 +120,13 @@
       var failed = p.status === 'failed' || p.stage === 'failed';
       var installed = !failed && (p.status === 'installed' || p.stage === 'installed');
       var phase = p.stage || p.status;
-      var inProgress = !failed && !installed && Object.prototype.hasOwnProperty.call(STAGE_LABELS, phase);
-      var badgeCls = failed ? 'badge crit' : (installed ? 'badge ok' : (inProgress ? 'badge warn' : 'badge'));
-      var displayStage = failed ? '失败' : (installed ? '已安装' : (inProgress ? '安装中 · ' : '') + stageLabel(phase));
+      var terminal = !failed && !installed && !!TERMINAL_STAGES[phase];
+      var inProgress = !failed && !installed && !terminal &&
+        Object.prototype.hasOwnProperty.call(STAGE_LABELS, phase);
+      var badgeCls = failed ? 'badge crit' : (installed ? 'badge ok'
+        : (phase === 'degraded' || inProgress ? 'badge warn' : 'badge'));
+      var displayStage = failed ? '失败' : (installed ? '已安装'
+        : (inProgress ? '安装中 · ' : '') + stageLabel(phase));
       // issue #49：failed 行自解释 — 原因（人话，回退原文）+ 下一步动作；
       // 下载类失败给「重试」按钮（复用 install 动作，同一校验链）
       var errHtml = '';

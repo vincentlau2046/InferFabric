@@ -14,6 +14,7 @@ const fixtures = {
   apple:{ts:2,system:{cpu_percent:null,cpu_cores:4},device:{snapshot:base,capabilities:appleCaps}},
   nvidia:{ts:3,system:{cpu_percent:150,cpu_cores:4},device:{snapshot:{...base,platform:'linux',accelerator:'nvidia',memory_kind:'vram',memory_used_mb:0,utilization_pct:0,power_w:0,temperature_c:0,clock_mhz:2500},capabilities:nvidiaCaps}},
   missing:{ts:4,system:{cpu_percent:null,cpu_cores:4},device:{snapshot:{...base,pressure_level:null,power_w:null},capabilities:{...appleCaps,power:true}}},
+  over:{ts:6,system:{cpu_percent:25,cpu_cores:4},device:{snapshot:{...base,memory_used_mb:8192,memory_total_mb:16384,memory_budget_mb:24576},capabilities:appleCaps}},
   none:{ts:5,system:{cpu_percent:null,cpu_cores:4},device:{snapshot:{...base,memory_used_mb:null,memory_total_mb:null,memory_budget_mb:null,pressure_level:null},capabilities:{memory:false,pressure:false}}},
 };
 for (const f of Object.values(fixtures)) Object.assign(f,{status:{active_services:[]},models:[]});
@@ -68,6 +69,15 @@ async function verifyNone(page) {
   const state=await page.evaluate(()=>({rail:getComputedStyle(document.getElementById('telemetryRail')).display,text:document.getElementById('ovTeleBody').textContent,age:document.getElementById('ovTeleFresh').textContent}));
   assert.equal(state.rail,'none');assert.match(state.text,/未声明可采集的指标/);assert.match(state.age,/新鲜度未确认/);
 }
+async function verifyOverBudget(page) {
+  await update(page,fixtures.over,'3');
+  await page.waitForFunction(()=>document.getElementById('trVram')?.textContent==='8.0');
+  const state=await page.evaluate(()=>{const m=document.getElementById('trMemBudget');return {left:m.style.left,cls:m.className,title:m.title,text:document.getElementById('ovTeleBody').textContent};});
+  assert.equal(state.left,'100%');
+  assert.ok(state.cls.includes('over'),`over-budget marker must be visually distinct: ${JSON.stringify(state)}`);
+  assert.match(state.title,/超出物理总量/);
+  assert.match(state.text,/8\.0 \/ 16\.0[\s\S]*?24\.0/,'detail row keeps honest values on one physical scale');
+}
 (async()=>{
   const extra=(process.env.IFF_CHROMIUM_ARGS||'').trim().split(/\s+/).filter(Boolean);
   const browser=await chromium.launch({executablePath:process.env.IFF_CHROMIUM_BIN||undefined,headless:true,args:['--disable-background-networking',...extra]});
@@ -91,7 +101,7 @@ async function verifyNone(page) {
         const page=await ctx.newPage();page.setDefaultTimeout(7000);page.on('pageerror',e=>violations.push(e.stack));
         await verifyApple(page);
         // Every case travels through the same production store/renderers; only fixture values change.
-        await verifyNvidia(page);await verifyMissing(page);await verifyNone(page);
+        await verifyNvidia(page);await verifyMissing(page);await verifyNone(page);await verifyOverBudget(page);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'no horizontal page overflow');
         assert.deepEqual(violations,[]);
         console.log(`PASS ${outer}px ${theme} ${scale*100}% Apple/NVIDIA/missing/unsupported telemetry`);

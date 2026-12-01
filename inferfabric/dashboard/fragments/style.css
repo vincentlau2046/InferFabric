@@ -494,6 +494,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   background: var(--ink-2);
   transform: translateX(-1px);
 }
+.tr-budget.over { background: transparent; border-left: 2px dashed var(--warn); width: 0; }
 .tr-fill {
   height: 100%;
   width: 0%;
@@ -1176,7 +1177,6 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 .use-kpis dd { margin: 0; }
 .use-kpi-val { font-size: var(--fs-lg); font-weight: 600; }
 .use-kpi-sub { font-size: var(--fs-table); font-weight: 400; color: var(--ink-3); }
-.use-kpi-val .use-kpi-sub { display: block; }
 .use-badge-warn { font-size: var(--fs-table); color: var(--warn); }
 #useTrendValues summary { color: var(--accent-strong); cursor: pointer; padding-block: var(--sp-1); }
 #useTrendValues caption { padding: var(--sp-1); text-align: start; }
@@ -1712,7 +1712,6 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
   margin: 0; flex-shrink: 0;
   cursor: pointer;
 }
-.cpm-check-ph { width: 15px; height: 15px; flex-shrink: 0; }
 .cpm-id {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -1862,6 +1861,9 @@ hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-2) 0; }
 
 /* ── 响应式：窄屏折叠遥测带 ───────────────────────────────────── */
 @media (max-width: 720px) {
+  /* 195 CSS px 下卡片内容 ~73px：横向 sp-2×2 吃掉 44% → 紧凑空态折 4 行。
+     页域内横向内边距降到 sp-1，保持 ≤3 行（门禁 ≤80px）。 */
+  #monKpis .mon-kpi-empty { padding: var(--sp-1); }
   .if-telemetry { grid-template-columns: repeat(min(2, var(--visible-tracks, 5)), minmax(0, 1fr)); }
   .tr-value { white-space: normal; flex-wrap: wrap; overflow-wrap: anywhere; }
   .if-grid-2, .if-grid-3 { grid-template-columns: 1fr; }
