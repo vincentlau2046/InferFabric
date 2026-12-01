@@ -12,11 +12,15 @@ const html = execFileSync(process.env.PYTHON || 'python3', ['-c', 'from inferfab
 const origin = 'http://dashboard-fixture.invalid';
 // 样本：3 引擎 × 多模式（ninfer 运行 / vllm 停止 / ollama 共享运行）+ 云端
 //   + 能力包托管本地模型（内部名 pack-*，served_name = 有效路由名）
+//   + #107 三类真实 type（tts_server/asr_server/ollama_daemon）
 const models = [
  {name:'ninfer-a', mode:'exclusive', active:true,  type:'ninfer', quantization:'NVFP4'},
  {name:'vllm-b',   mode:'exclusive', active:false, type:'vllm',   quantization:'NVFP4'},
  {name:'ollama-c', mode:'shared',    active:true,  type:'ollama'},
  {name:'pack-llm-bge-m3-1-0-0', mode:'shared', active:false, type:'llama_cpp', served_name:'bge-m3'},
+ {name:'tts-qwen3',     mode:'none', active:false, type:'tts_server'},
+ {name:'asr-sensevoice',mode:'none', active:false, type:'asr_server'},
+ {name:'ollama-daemon', mode:'none', active:false, type:'ollama_daemon'},
 ];
 // 样本：3 池（fast/max 配置，lite 走 ROLE_ORDER 未配置位）
 const cand=(id,t)=>({id,kind:'local',priority:1,target:t,features:[],evidence:{openai:'declared'}});
@@ -83,6 +87,15 @@ function ariaAudit(){
    const packPanel=await p.locator('#modelstab-panel-llama_cpp').textContent();
    assert.ok(packPanel.includes('bge-m3'),'pack-managed card shows effective name: '+tag());
    assert.ok(!/pack-llm/.test(packPanel),'visible text must not show pack- internal name: '+tag());
+   // #107：tts_server/asr_server/ollama_daemon 归一 —— Tab 显示 TTS/ASR，
+   // ollama_daemon 并入 ollama 组，页面任何位置不出现 Capitalize 原始名
+   const tabsText=await p.locator('#modelsTabsWrap').textContent();
+   assert.ok(tabsText.includes('TTS')&&tabsText.includes('ASR'),'TTS/ASR labels present: '+tag());
+   for(const raw of ['Tts_server','Asr_server','Ollama_daemon'])
+     assert.ok(!tabsText.includes(raw),`raw type name ${raw} must not appear: `+tag());
+   assert.equal(await p.locator('#modelstab-tab-ollama_daemon').count(),0,'ollama_daemon must not be its own tab: '+tag());
+   const ollamaPanel=await p.locator('#modelstab-panel-ollama').textContent();
+   assert.ok(ollamaPanel.includes('ollama-c')&&ollamaPanel.includes('ollama-daemon'),'both ollama forms land in one panel: '+tag());
    // ── 键盘：ArrowRight 切 Tab 且 focus 跟随；Home 回首 ──
    await p.locator('#modelstab-tab-ninfer').focus();
    await p.keyboard.press('ArrowRight');
