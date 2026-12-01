@@ -72,6 +72,16 @@
 2. `CloudModelPrice.price_cache_hit=0` 与「显式免费缓存」不可区分（见口径节，
    刻意取舍）；若未来出现免费缓存厂商，需引入显式 null 三态。
 3. `cloud_presets.yaml` 预设模板未加缓存价示例（运行时按模型配置，预设可后续补充）。
+4. **Anthropic cache_write 按 1× 输入价计（#109 I-3，披露）**：`normalize_usage`
+   把 `cache_creation_input_tokens` 折入 prompt 总量但不算命中 → cache 写入
+   部分实际按 `price_input` 计费；Anthropic 官方口径为 1.25× 输入价，故该
+   路线**少算 0.25× 写入部分**（保守方向，不多收）。既有行为、非回归；
+   真修需新增 cache_write token 维度贯穿归一化/迁移/计价/指纹/报表，
+   待 Anthropic 路由 prompt caching 流量到可见量级再立项。
+5. **cached > tin 异常行封顶（#109 I-2，2026-12-01 用户裁决改语义）**：
+   `cost_of_row` 封顶 `cached = min(cached, tin)` —— 异常行的缓存折扣不得
+   超出真实行 token 量级；此前 cached 全额 × pch 会给不存在的 token 打折
+   （pch ≪ price_input 时少计账）。正常行（cached ≤ tin）逐位不变。
 
 ## 后续：#118 改价热更新 + #109 N-1/N-2（7.12.36）
 

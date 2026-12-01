@@ -62,10 +62,23 @@ class TestCostOfRowCacheHit:
         row = _row(tokens_in=1_000_000, tokens_in_cached=0, tokens_out=1_000_000)
         assert cost_of_row(CACHED_PRICES, row) == pytest.approx(36.0)
 
-    def test_cached_exceeds_input_clamped(self):
-        # 防御：cached > tin（异常行）→ 未缓存部分钳到 0，不出现负输入成本
+    def test_cached_exceeds_input_clamped_to_input_total(self):
+        """#109 I-2（用户裁决 2026-12-01）：cached > tin 异常行封顶
+        cached = min(cached, tin) —— 缓存折扣不得超出真实行 token 量级。
+
+        现状（修复前）：cached=1.2M 全额 × pch = 1.2M×0.3 = 0.36¥，
+        给不存在的 0.2M token 打了折；封顶后 cached=tin=1.0M →
+        1.0M×0.3 = 0.3¥，成本恒 ≤ 全输入价 1.0M×9.0 = 9.0¥。"""
         row = _row(tokens_in=1_000_000, tokens_in_cached=1_200_000, tokens_out=0)
-        assert cost_of_row(CACHED_PRICES, row) == pytest.approx(1.2 * 0.3)
+        cost = cost_of_row(CACHED_PRICES, row)
+        assert cost == pytest.approx(1.0 * 0.3), cost
+        assert cost <= 1.0 * CACHED_PRICES["glm-5.1"].price_input, \
+            "封顶后成本不得超出全输入价"
+
+    def test_clamp_preserves_normal_rows(self):
+        """封顶只在 cached > tin 时触发；正常行（cached ≤ tin）逐位不变。"""
+        row = _row(tokens_in=1_000_000, tokens_in_cached=400_000, tokens_out=1_000_000)
+        assert cost_of_row(CACHED_PRICES, row) == pytest.approx(32.52)
 
     def test_local_and_unpriced_unchanged(self):
         assert cost_of_row(CACHED_PRICES, _row(cloud_provider=None)) == 0.0
