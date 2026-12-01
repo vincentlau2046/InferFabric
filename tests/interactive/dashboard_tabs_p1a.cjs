@@ -11,10 +11,12 @@ const root = path.join(__dirname, '../..');
 const html = execFileSync(process.env.PYTHON || 'python3', ['-c', 'from inferfabric.dashboard import get_html; print(get_html())'], {cwd:root,encoding:'utf8',maxBuffer:8*1024*1024});
 const origin = 'http://dashboard-fixture.invalid';
 // 样本：3 引擎 × 多模式（ninfer 运行 / vllm 停止 / ollama 共享运行）+ 云端
+//   + 能力包托管本地模型（内部名 pack-*，served_name = 有效路由名）
 const models = [
  {name:'ninfer-a', mode:'exclusive', active:true,  type:'ninfer', quantization:'NVFP4'},
  {name:'vllm-b',   mode:'exclusive', active:false, type:'vllm',   quantization:'NVFP4'},
  {name:'ollama-c', mode:'shared',    active:true,  type:'ollama'},
+ {name:'pack-llm-bge-m3-1-0-0', mode:'shared', active:false, type:'llama_cpp', served_name:'bge-m3'},
 ];
 // 样本：3 池（fast/max 配置，lite 走 ROLE_ORDER 未配置位）
 const cand=(id,t)=>({id,kind:'local',priority:1,target:t,features:[],evidence:{openai:'declared'}});
@@ -77,11 +79,21 @@ function ariaAudit(){
    assert.equal(await p.getAttribute('#modelstab-tab-ninfer','aria-selected'),'true','default engine tab: '+tag());
    assert.equal(await p.locator('#modelstab-panel-ninfer').isVisible(),true,'running engine panel visible: '+tag());
    assert.equal(await p.locator('#modelstab-panel-vllm').isVisible(),false,'stopped engine panel hidden: '+tag());
+   // pack 托管模型主名 = 有效路由名（7.12.34 生产反馈：不显示 pack- 前缀）
+   const packPanel=await p.locator('#modelstab-panel-llama_cpp').textContent();
+   assert.ok(packPanel.includes('bge-m3'),'pack-managed card shows effective name: '+tag());
+   assert.ok(!/pack-llm/.test(packPanel),'visible text must not show pack- internal name: '+tag());
    // ── 键盘：ArrowRight 切 Tab 且 focus 跟随；Home 回首 ──
    await p.locator('#modelstab-tab-ninfer').focus();
    await p.keyboard.press('ArrowRight');
    assert.equal(await p.getAttribute('#modelstab-tab-vllm','aria-selected'),'true','ArrowRight switches: '+tag());
    assert.equal(await p.evaluate(()=>document.activeElement.id),'modelstab-tab-vllm','focus follows roving tab: '+tag());
+   // 7.12.34 生产实证：aria 翻转但 .on 高亮停在初始 tab —— 视觉高亮必须跟随
+   const vis=await p.evaluate(()=>{const tabs=[...document.querySelectorAll('#modelsTabsWrap .pg-tab')];
+     return {on:tabs.filter(t=>t.classList.contains('on')).map(t=>t.getAttribute('data-tab-id')),
+             sel:tabs.filter(t=>t.getAttribute('aria-selected')==='true').map(t=>t.getAttribute('data-tab-id'))};});
+   assert.deepEqual(vis.on,vis.sel,'visual highlight == aria selection: '+tag());
+   assert.equal(vis.on.length,1,'exactly one highlighted tab: '+tag());
    await p.keyboard.press('Home');
    assert.equal(await p.getAttribute('#modelstab-tab-ninfer','aria-selected'),'true','Home returns to first: '+tag());
    await p.keyboard.press('ArrowRight');   // → vllm（落盘 iff_models_tab）
@@ -112,6 +124,12 @@ function ariaAudit(){
    assert.equal(reqs,cBefore,'provider chip switch must fetch nothing: '+tag());
    assert.equal(await p.locator('[data-provider-grp="lab-a"]').isVisible(),false,'unselected provider card hidden: '+tag());
    assert.equal(await p.locator('[data-provider-grp="lab-b"]').isVisible(),true,'selected provider card visible: '+tag());
+   // 厂商 chips 视觉高亮同步（7.12.34 生产实证：点 atlaswork 时高亮停在 opencodex）
+   const chipVis=await p.evaluate(()=>{const tabs=[...document.querySelectorAll('#cloudProvChips [role="tab"]')];
+     return {on:tabs.filter(t=>t.classList.contains('on')).map(t=>t.getAttribute('data-tab-id')),
+             sel:tabs.filter(t=>t.getAttribute('aria-selected')==='true').map(t=>t.getAttribute('data-tab-id'))};});
+   assert.deepEqual(chipVis.on,['lab-b'],'chip highlight follows click: '+tag());
+   assert.deepEqual(chipVis.on,chipVis.sel,'chip highlight == aria selection: '+tag());
    await p.goto(origin+'/#/models');
    await p.locator('#cloudProvChips [data-tab-id="lab-b"]').waitFor({state:'visible'});
    assert.equal(await p.getAttribute('#cloudProvChips [data-tab-id="lab-b"]','aria-selected'),'true','provider chip persists: '+tag());
@@ -143,6 +161,12 @@ function ariaAudit(){
    // 选中 fast（追加池）落盘 → 服务端删池后刷新：回退默认（首个启用且有候选
    // = alpha；ROLE_ORDER 未配置位常驻不消失，删追加池才会真正移除 Tab）
    await p.locator('#rpool-tab-fast').click();
+   // 路由池 Tab 视觉高亮同步（7.12.34 生产实证：点 fabric-max 时高亮停在 flash）
+   const poolVis=await p.evaluate(()=>{const tabs=[...document.querySelectorAll('#routingTabs .pg-tab')];
+     return {on:tabs.filter(t=>t.classList.contains('on')).map(t=>t.getAttribute('data-tab-id')),
+             sel:tabs.filter(t=>t.getAttribute('aria-selected')==='true').map(t=>t.getAttribute('data-tab-id'))};});
+   assert.deepEqual(poolVis.on,['fast'],'pool tab highlight follows click: '+tag());
+   assert.deepEqual(poolVis.on,poolVis.sel,'pool highlight == aria selection: '+tag());
    defsB=true;
    await p.goto(origin+'/#/routing');
    await p.locator('#routingTabs').waitFor({state:'visible'});

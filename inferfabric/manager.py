@@ -263,6 +263,9 @@ class ModelManager:
         return [
             {
                 'name': m.name,
+                # 顶层 served_name：pack 托管模型的内部名是 pack-*，前端主名
+                # 需要有效路由名（统一属性 m.served_name，空回退内部名）
+                'served_name': m.served_name,
                 'description': m.description,
                 'mode': m.gpu_role,
                 'type': m.type,

@@ -189,6 +189,9 @@
         var sel = tabs[i].getAttribute('data-tab-id') === activeId;
         tabs[i].setAttribute('aria-selected', sel ? 'true' : 'false');
         tabs[i].setAttribute('tabindex', sel ? '0' : '-1');
+        // 高亮随选择移动（7.12.34 生产实证：只翻 aria 时 .on 停在初始 tab，
+        // 池 Tab/引擎 Tab/厂商 chips 高亮与已切内容分离）
+        tabs[i].classList.toggle('on', sel);
       }
       var panels = root.querySelectorAll('[role="tabpanel"]');
       for (var j = 0; j < panels.length; j++) {

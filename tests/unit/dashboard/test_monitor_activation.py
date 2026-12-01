@@ -17,6 +17,7 @@ const drawings = {};
 let powerDraws = 0;
 let active = null;
 let models = [];
+let modelEntries = [];
 const els = Object.fromEntries(['monPowerCost', 'monPowerMeta', 'monPowerEmpty',
   'monKpis', 'monKpiModel', 'confirmModal', 'claimPattern', 'claimTitle',
   'claimSample'].map(id => [id, {innerHTML: '', textContent: '', style: {}}]));
@@ -40,7 +41,8 @@ const window = {
   },
   tabRenderers: {},
   store: {
-    get: field => field === 'active_services' ? models : undefined,
+    get: field => field === 'active_services' ? models
+      : (field === 'models' ? modelEntries : undefined),
     on: (event, cb) => { callbacks[event] = cb; },
     isGroupActive: key => key === active,
   },
@@ -80,6 +82,18 @@ async function run() {
              pattern: (els.claimPattern.value || ''),
              toasts: toasts.slice() };
   }
+  if (scenario === 'kpi-effective-name') {
+    // 能力包托管模型：KPI 卡头须显示有效路由名（served_name），不加 pack- 前缀
+    active = 'tab-monitor.kpis';
+    modelEntries = [{name: 'pack-llm-bge-m3-1-0-0', served_name: 'bge-m3', type: 'llama_cpp'}];
+    models = ['pack-llm-bge-m3-1-0-0'];
+    callbacks.tab_active();
+    await tick();
+    const pending = requests.find(r => r.url.indexOf('/api/engine_metrics') === 0);
+    if (pending) pending.resolve({ok: true, json: async () => ({})});
+    await tick();
+    return { label: els.monKpiModel.textContent };
+  }
   active = 'tab-monitor.kpis';
   models = ['model-a']; callbacks.tab_active();
   models = ['model-b']; callbacks.sync_meta();
@@ -115,6 +129,13 @@ def monitor(tmp_path):
         return json.loads(p.stdout)
 
     return run
+
+
+def test_kpi_label_uses_effective_served_name(monitor):
+    """KPI 卡头显示有效模型名（bge-m3），不显示 pack- 内部名。"""
+    out = monitor('kpi-effective-name')
+    assert out["label"] == 'bge-m3', out["label"]
+    assert not out["label"].startswith('pack-')
 
 
 def test_usage_tab_no_legacy_polling(monitor):
