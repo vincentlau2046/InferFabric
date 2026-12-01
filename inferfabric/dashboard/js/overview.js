@@ -140,8 +140,12 @@
       budgetEl.hidden = !showBudget;
       budgetEl.style.display = showBudget ? '' : 'none';
       if (showBudget) {
+        var over = budget > total;
         budgetEl.style.left = Math.min(100, budget / total * 100) + '%';
-        budgetEl.title = '推理预算 ' + UI.fmtGB(budget) + ' GB（相对物理内存；非可用容量）';
+        // 超出物理总量：刻线仍钉右端，但样式与提示必须可区分（不冒充「预算=总量」）
+        budgetEl.className = 'tr-budget' + (over ? ' over' : '');
+        budgetEl.title = '推理预算 ' + UI.fmtGB(budget) + ' GB（相对物理内存；非可用容量）' +
+          (over ? '；超出物理总量' : '');
       }
     }
 

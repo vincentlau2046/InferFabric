@@ -58,7 +58,9 @@ function measure(el, view) {
     const el=p.locator('#tab-'+view);const row=el.locator(view==='routing'?'#mp-card-flash .mp-cand-card':'#cloudModelsList .cpm-list > *').first();
     await row.waitFor({state:'visible'});
     const m=await el.evaluate(measure,view),tag=`${view} ${width}px ${theme} ${JSON.stringify(m)}`;
-    assert.ok(m.idWidth>=96 && m.idUnclipped && m.idInside, 'identity hidden, clipped or outside its card: '+tag);
+    // 门禁语义：路由目标 = 换行且不裁切；模型页 = 单行省略号 + 详情展开兜底。
+    // （曾写成恒真：models 恒过 idUnclipped 且不查 inline → 换行回归会被放过）
+    assert.ok(m.idWidth>=96 && (view==='models' ? m.inline : m.idUnclipped) && m.idInside, 'identity hidden, clipped or outside its card: '+tag);
     assert.ok(m.contentsFit && m.controlsInside && m.distinct,'overlap or clipped controls: '+tag);
     if(width===1440) assert.ok(m.sameRow,'wide list did not use horizontal space: '+tag);
     if(view==='routing'){

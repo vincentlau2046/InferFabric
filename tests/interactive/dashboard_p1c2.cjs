@@ -26,6 +26,7 @@ const fixtures = {
     {pack_id:'fixture-failed',status:'failed',stage:'failed',error:'Synthetic download failure',kind:'download',action:'重试下载'},
     {pack_id:'fixture-progress',status:'verifying',stage:'verifying'},
     {pack_id:'fixture-installed',status:'installed',stage:'installed',install_path:'/fixture/'+'very-long/path/'.repeat(12)},
+    {pack_id:'fixture-degraded',status:'degraded',stage:'degraded'},
   ]},
   '/admin/packs/catalog':{packs:[]}, '/admin/connect/status':{clients:[]},
 };
@@ -114,6 +115,8 @@ async function verifyStatusAndConnect(page) {
   assert.match(await states.nth(0).textContent(),/失败.*Synthetic download failure/);
   assert.match(await states.nth(1).textContent(),/安装中 · 校验中/);
   assert.match(await states.nth(2).textContent(),/已安装/);
+  assert.match(await states.nth(3).textContent(),/降级运行/,'degraded 终态须中文标签');
+  assert.match(await states.nth(3).locator('.badge').getAttribute('class'),/warn/,'degraded 属失败邻接，徽章须 warn');
   await states.nth(0).getByRole('button',{name:'重试'}).click({trial:true});
   await withinPage(page);
 }

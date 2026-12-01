@@ -262,7 +262,8 @@ async function run() {
       memUnit: memSeg.querySelector('.tr-unit').textContent,
       fillWidth: el('trVramFill').style.width,
       budgetWidth: el('trMemBudget').style.left,
-      budgetHidden: el('trMemBudget').style.display,
+      budgetClass: el('trMemBudget').className,
+      budgetTitle: el('trMemBudget').title,
       segMem: segDisp('trSegMem'),
       segUtil: segDisp('trSegUtil'), segPwr: segDisp('trSegPwr'),
       segTemp: segDisp('trSegTemp'), segClock: segDisp('trSegClock'),
@@ -750,6 +751,18 @@ def test_rail_hides_unsupported_segments_with_device(tmp_path):
     r = out["rail"]
     for k in ("segUtil", "segPwr", "segTemp", "segClock"):
         assert r[k] == "none", (k, r)
+
+
+def test_memory_budget_over_total_is_distinguished(tmp_path):
+    """预算超物理总量：刻线钉在右端但不能与「预算=总量」视觉一致。"""
+    dev = _apple_dev(memory_used_mb=8192, memory_total_mb=16384, memory_budget_mb=24576)
+    out = _run_harness(tmp_path, {
+        "steps": [{"seedStore": {"device": dev, "sync_meta": {"changed": True}}}],
+    })
+    r = out["rail"]
+    assert r["budgetWidth"] == "100%", r
+    assert "over" in (r["budgetClass"] or ""), r
+    assert "超出" in (r["budgetTitle"] or ""), r
 
 
 def test_rail_hides_unsupported_or_missing_readings(tmp_path):

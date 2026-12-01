@@ -111,6 +111,12 @@ class TestModelsPage:
         assert re.search(r"#monKpis \.mon-kpi-empty\s*\{[^}]*padding", css), \
             "模型页域紧凑空态（不渲染空 KPI 瓦片）"
 
+    def test_kpi_idle_keeps_wayfinding_hint(self):
+        """终审 Minor M4：紧凑化不得丢掉「到模型页启动一个」指引。"""
+        js = self.MON_JS.read_text(encoding="utf-8")
+        assert re.search(r"无活跃模型[\s\S]{0,20}模型页启动", js), \
+            "空闲空态须保留下一步指引（compact 不等于裸文本；长文案会顶破 195px 紧凑高度）"
+
 
 class TestStatusPage:
     OV_JS = DASH / "js" / "overview.js"
