@@ -798,6 +798,10 @@ bash scripts/iff-recovery.sh --full  # Nuclear: SIGKILL all + nvidia-smi -gpu-re
 - **RAM**: 64 GB DDR5
 - **OS**: Ubuntu 25.04, Python 3.12+
 
+## License
+
+[Apache License 2.0](LICENSE) —— 含显式专利授权条款，对推理/网关类基础设施更稳妥；贡献即按同许可授权。
+
 ---
 
-**[InferFabric](https://github.com/vincentlau2046/InferFabric)** · [产品主页 atlaswork.cn/inferfabric](https://www.atlaswork.cn/inferfabric/) · [AtlasWork 全栈 AI 工作站](https://www.atlaswork.cn/) · MIT License
+**[InferFabric](https://github.com/vincentlau2046/InferFabric)** · [产品主页 atlaswork.cn/inferfabric](https://www.atlaswork.cn/inferfabric/) · [AtlasWork 全栈 AI 工作站](https://www.atlaswork.cn/) · [Apache License 2.0](LICENSE)
