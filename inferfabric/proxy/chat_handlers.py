@@ -671,6 +671,20 @@ def _forward_request_ex(handler, pm, target_port, body, stream, model_name="", u
             result["retry_after"] = retry_after
             return result
 
+        # #42：提交后超时放宽 —— upstream headers 已到（§6.4 不可重放），
+        # body 读取与「deadline 剩余预算」解耦：长 prefill/生成期静默 >
+        # remaining 会把已提交流/体截断且池层不再回退候选（llama.cpp/vLLM
+        # 本地候选主路径事故类别）。放宽到 max(remaining, 本地 idle 默认)；
+        # 流式与非流式共用此点 —— 非流式的客户端 header 在 body 读完才发，
+        # 只在 headers_sent 后放宽仍会截断。非池路径 timeout=None 保持
+        # PR-14 原行为；上方 suppress 未提交分支的错误体 drain 仍受剩余
+        # 预算约束（快速失败语义不变）。
+        if timeout is not None:
+            forwarder._relax_post_commit_timeout(
+                resp, forwarder._effective_post_commit_idle(
+                    forwarder.LOCAL_STREAM_IDLE_TIMEOUT, remaining=timeout),
+                sock=getattr(conn, "sock", None))
+
         if stream:
             headers_sent = True
             handler.send_response(resp_status)
