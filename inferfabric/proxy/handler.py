@@ -2832,6 +2832,16 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         # #118：热加载后同步计费价格表 —— 手编 YAML 改价走此入口，
         # 不刷新则 /api/metrics 按旧价计到重启
         pm.refresh_metrics_prices()
+        # #123：重编译池快照 —— provider 变更（手编 YAML 增删）立即反映
+        # 到路由；否则运行中的快照仍选中已删 provider 的候选（401/429 →
+        # 503）。三态：False=文件损坏保留旧快照，None=无变化，均不阻断
+        pool_registry = getattr(pm, "pool_registry", None)
+        if pool_registry is not None:
+            try:
+                pool_registry.reload_from_disk()
+            except Exception as e:
+                log.warning("pool snapshot recompile after cloud reload "
+                            "failed: %s", e)
         # 双键注册表只数短名键（与 discover 一致，避免计数膨胀）
         unique = sum(1 for k in models if "/" not in k)
         self._send_json({
@@ -3688,7 +3698,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                               _snap_retired)
                 self._send_json({"error": "Failed to save config", "detail": str(e)}, 500)
                 return
-            self._send_json({"status": "deleted", "provider": name})
+            # #123：级联清理模型池中引用该 provider 的 cloud 候选（对齐
+            # 模型卸载路径的 purge 契约）——否则 raw 残留幽灵候选，编辑器
+            # 读-改-写反复持久化；失败不静默（provider 已删不回滚，池清理
+            # 由操作者按 pool_purge_error 后补）
+            purged, pool_rev, pool_purge_error = 0, None, None
+            try:
+                purged, pool_rev = pm.pool_registry.purge_candidates(
+                    lambda c: c.get("kind") == "cloud"
+                    and c.get("provider") == name)
+            except Exception as e:
+                log.warning("pool purge after provider delete %s failed: %s",
+                            name, e)
+                pool_purge_error = str(e)
+            self._send_json({"status": "deleted", "provider": name,
+                             "pool_candidates_purged": purged,
+                             "pool_revision": pool_rev,
+                             "pool_purge_error": pool_purge_error})
         elif self.command == "POST":
             data = self._read_body()
             if data is None:
