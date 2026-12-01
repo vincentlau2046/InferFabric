@@ -703,6 +703,11 @@ bash scripts/iff-recovery.sh --full  # Nuclear: SIGKILL all + nvidia-smi -gpu-re
 
 | Version | Date | Highlights |
 |---------|------|------------|
+| **v7.12.40** | **2026-12-01** | **测试套件与真实 secrets.env 硬隔离（#125 层 2）**：夹具 writer 测试经 `CloudDiscovery.secrets` 兜底把夹具键静默写入生产密钥文件（2026-12-01 云厂商全灭事故根因层 2）；conftest autouse 隔离夹具把 `SecretsManager` 默认路径与 `_inject_secrets_env` 无参调用改指 pytest 临时文件 + `tests/unit/test_secrets_isolation.py` 2 例回归钉（路径层纯断言 + 行为层假 HOME 泄漏检测）。RED→GREEN；金丝雀终验证明套件对生产文件零读写；纯测试侧改动、生产代码零改动。 |
+| **v7.12.39** | **2026-12-01** | **#107 引擎词表归一**：引擎容量词表补 `tts_server`/`asr_server` 实键，`ollama_daemon` 并入 ollama 组（dashboard 引擎卡片按归一词表渲染）。 |
+| **v7.12.38** | **2026-12-01** | **#123 provider 删除级联清理（PR #124）**：删除 provider 级联清理池候选 + cloud reload 重编译池快照（消除删除 provider 后池残留幽灵候选）。 |
+| **v7.12.37** | **2026-12-01** | **#109 I-2/I-3 收口（PR #121）**：`cached>tin` 异常行封顶至 tin（用户裁决改语义，钳制不再吞超额输入）+ Anthropic cache_write 1.25× 口径披露。 |
+| **v7.12.36** | **2026-12-01** | **#118 改价热更新（PR #119）**：tag/discover/reload/ConfigReloader 四条注册表重建路径即时刷新聚合器价格表，改价不再需重启；#109 N-1/N-2：NaN/Inf 三层防御（handler 400 + ValueError 兜底 + 手编 YAML 压 0）。 |
 | **v7.12.35** | **2026-12-01** | **7.12.34 生产反馈修复（hotfix）**：① 二级 Tab 高亮不跟随选择 —— `UITabs.apply` 只翻 aria-selected/hidden 不动 `.on` 类，池 Tab/引擎 Tab/厂商 chips 高亮永久停在初始选中（门禁此前只验 aria 漏掉视觉层）；修复 + 三类 tab 组高亮断言入门禁。② 能力包托管本地模型名称显示 pack- 内部名 —— 快照模型条目补顶层 `served_name`，模型页卡片/状态页活跃卡/引擎指标卡头/空闲快捷项主名一律显示有效路由名（内部名留 title 提示，控制面动作仍锚定内部名）；`list_models` 顶层字段回归测试钉住。RED→GREEN 全程；dashboard 602 全绿；全量与浏览器门禁见 PR。 |
 | **v7.12.34** | **2026-12-01** | **#112 独立终审 Minor 修复（6 项中 5 项落地，1 项为署名规范今后执行）**：① 推理预算超物理总量时刻线钉右端但改虚线 warn 样式 + 提示「超出物理总量」（此前与「预算=总量」无法区分）；② 可读性门禁恢复模型页单行断言（路由目标换行不裁切、模型页省略号+详情兜底分工）；③ 能力包 degraded/removed/available 终态中文标签，degraded 属失败邻接给 warn 徽章（不再裸显英文原文）；④ 引擎指标空闲空态恢复「模型页启动」指引，195px 紧凑空态横向内边距收窄保持 ≤80px；⑤ 清理死 CSS（`.cpm-check-ph`、`.use-kpi-val .use-kpi-sub`）。RED→GREEN 钉测试 + 探针证明门禁能抓回归；全量 3370/0；未部署。 |
 | **v7.12.33** | **2026-11-30** | **Dashboard P1c-2 / P2**：配置策展模型名完整换行且单次触控只切换对应模型，厂商管理脱离窄表格；用量趋势补同源文本表，真实模型与厂商归属可读，空值费用不冒充零；状态页维护操作渐进披露，接入 Base URL 可复制，能力包显示安装中/失败/已安装与同卡重试。主机负载使用一分钟 loadavg 按核归一，采集失败为 null 而非 0；Apple 统一内存按物理总量画条、预算同尺标记，压力与 NVIDIA 真零照实展示，缺测轨隐藏并在详情保留不可用说明。新门禁 `dashboard_p2_telemetry.cjs` 16/16；P1c-2 16/16；转发核心零改动、未部署。 |
