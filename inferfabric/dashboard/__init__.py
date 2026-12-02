@@ -94,6 +94,13 @@ ISLANDS: dict[str, dict] = {
     # setBody/pwBody 的死代码）抑制；岛内由 settings bundle 的 SettingsPanel 接管。
     # bundle 缺失回退 legacy 时抑制不生效——密码/明文 key 流原样（§5.3）。
     "settings": {"sub": "sys", "js_suppressed": ["settings"]},
+    # P2 槽位6：usage（用量页）——首个 view 级岛（无 data-sub，hash #/usage）。
+    # 整页换装：窗口段/KPI/趋势图/模型与客户端分解/电费卡全部随岛退场，
+    # legacy usage.js 抑制；monitor.js 保留在役——客户端认领流的 document
+    # 级 data-claim 委托与 iff-agents-changed 派发由它继续承载（岛侧按钮
+    # 只保留 data-claim 属性 + 事件订阅，跨 DOM 换装仍可达）。bundle 缺失
+    # 回退 legacy 原样（§5.3）。
+    "usage": {"js_suppressed": ["usage"]},
 }
 
 
@@ -117,7 +124,10 @@ def _island_snippet(name: str, meta: dict) -> str | None:
         pass
     sub = meta.get("sub")
     sub_attr = f' data-sub="{sub}"' if sub else ""
-    return (f'<section class="view-sub"{sub_attr} id="tab-{name}">\n'
+    # view 级岛（无 sub，如 usage）：根节与 legacy fragment 同形 tab-content
+    # （applyTab 加 .active 显页）；子页岛仍走 view-sub + data-sub（.on 显页）。
+    root_cls = "view-sub" if sub else "tab-content"
+    return (f'<section class="{root_cls}"{sub_attr} id="tab-{name}">\n'
             f'{css_line}'
             f'  <div id="af-island-{name}" class="af-island"></div>\n'
             f'  <script type="module" src="/dist/islands/{name}.js"></script>\n'

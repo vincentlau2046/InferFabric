@@ -23,9 +23,11 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "<html><head></head><body>"
         "<!-- FRAGMENT:status --><!-- FRAGMENT:anomaly --><!-- FRAGMENT:security -->"
         "<!-- FRAGMENT:connect --><!-- FRAGMENT:packs --><!-- FRAGMENT:settings -->"
+        "<!-- FRAGMENT:usage -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
         "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
+        "USE:{<!-- JS:usage -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -50,6 +52,9 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (frags / "settings.html").write_text(
         "<section id='tab-settings' data-sub='sys'>LEGACY-SET</section>",
         encoding="utf-8")
+    (frags / "usage.html").write_text(
+        "<div class='tab-content' id='tab-usage'>LEGACY-USAGE</div>",
+        encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
     (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
@@ -60,6 +65,7 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (js / "deploy.js").write_text("window.LEGACY_DEPLOY=1;", encoding="utf-8")
     (js / "wizard.js").write_text("window.LEGACY_WIZARD=1;", encoding="utf-8")
     (js / "settings.js").write_text("window.LEGACY_SETTINGS=1;", encoding="utf-8")
+    (js / "usage.js").write_text("window.LEGACY_USAGE=1;", encoding="utf-8")
     return tmp_path
 
 
@@ -320,6 +326,60 @@ def test_settings_legacy_fallback_keeps_settings_js(tmp_path, monkeypatch):
     assert '<div id="af-island-settings"' not in html
     assert "LEGACY-SET" in html
     assert "window.LEGACY_SETTINGS=1;" in html
+
+
+def test_usage_island_view_level_tab_content_shell(tmp_path, monkeypatch):
+    """P2 槽位6：usage 是首个 view 级岛（无 data-sub）——根节必须与 legacy
+    fragment 同形 class="tab-content"（applyTab 加 .active 显页；view-sub 类
+    需要 .on 只随 data-sub 循环授出，view 级永远等不来 → 不可见）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "usage.js").write_text("console.log('USAGE');", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<section class="tab-content" id="tab-usage">' in html
+    assert 'data-sub' not in html.split('id="tab-usage"')[1].split('</section>')[0]
+    assert '<div id="af-island-usage"' in html
+    assert '<script type="module" src="/dist/islands/usage.js"></script>' in html
+    assert "LEGACY-USAGE" not in html
+    assert "window.LEGACY_USAGE=1;" not in html   # js_suppressed=[usage]
+    # 邻页照旧
+    assert "legacy-status" in html
+
+
+def test_usage_legacy_fallback_keeps_usage_js(tmp_path, monkeypatch):
+    """usage bundle 缺失 → 逐岛回退 legacy：用量页 + usage.js 原样（认领流、
+    KPI 语义不因岛迁移缺席而受损）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-usage"' not in html
+    assert "LEGACY-USAGE" in html
+    assert "window.LEGACY_USAGE=1;" in html
+
+
+def test_multi_island_six_islands_swap(tmp_path, monkeypatch):
+    """P2 槽位6：usage（view 级 tab-content，无 data-sub）加入注册表——六岛各自
+    装配，legacy JS 各自退场，未入库页照旧 legacy。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    for name in ("security", "anomaly", "connect", "packs", "settings", "usage"):
+        (islands / f"{name}.js").write_text(f"console.log('{name.upper()}');",
+                                            encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-usage"' in html
+    assert '<section class="tab-content" id="tab-usage">' in html
+    # 根节 class 三元钉死：data-sub 岛必须仍是 view-sub（tab-content 匹配
+    # display:none 且永远等不来 .active——子页岛集体隐形且测试不红）
+    assert '<section class="view-sub" data-sub="sys" id="tab-settings">' in html
+    # 前五岛不受影响，未入库页照旧
+    assert '<div id="af-island-settings"' in html
+    assert 'data-sub="sys"' in html
+    assert "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──

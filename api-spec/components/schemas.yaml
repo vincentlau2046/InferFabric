@@ -1766,3 +1766,268 @@ AutoSwitchToggleResponse:
     hint:
       type: [string, "null"]
       description: env 锁定时的提示语（非锁定为 null）
+
+# ── 用量数据（D2 用量页岛消费；shape 源 = monitor_report.py / power_stats.py）──
+
+MonitorReportResponse:
+  type: object
+  required: [window, scope, collected_at, coverage, totals, models, agents, series]
+  properties:
+    window:
+      type: string
+      enum: ["1h", "24h", "7d", "30d"]
+    scope:
+      type: string
+      enum: [all, local, cloud]
+    since:
+      type: number
+      description: 窗口起点（epoch 秒）
+    until:
+      type: number
+      description: 窗口终点（epoch 秒）
+    collected_at:
+      type: number
+      description: 报告生成时刻（epoch 秒；meta 行 toLocaleTimeString 消费）
+    coverage:
+      $ref: '#/MonitorReportCoverage'
+    totals:
+      $ref: '#/MonitorReportTotals'
+    models:
+      type: array
+      items:
+        $ref: '#/MonitorReportModelRow'
+    agents:
+      type: array
+      items:
+        $ref: '#/MonitorReportAgentRow'
+    series:
+      type: array
+      items:
+        $ref: '#/MonitorReportSeriesBucket'
+    pools:
+      type: array
+      items:
+        type: object
+        additionalProperties: true
+      description: 池汇总行（用量页不消费，形状随池契约演进）
+    errors:
+      type: array
+      items:
+        type: object
+        additionalProperties: true
+      description: 扫描期错误行（如实透出；空数组=无错）
+
+MonitorReportCoverage:
+  type: object
+  required: [rows_scanned, truncated]
+  properties:
+    rows_scanned:
+      type: integer
+      description: 扫描的请求日志行数
+    pool_summary_rows:
+      type: integer
+      description: 池汇总行数
+    truncated:
+      type: boolean
+      description: 触及扫描安全页数上限（True=统计可能少于实际，UI 必须如实标注）
+
+MonitorReportTotals:
+  type: object
+  required: [requests, success_rate, tokens_in, tokens_out, tokens_in_cached, cost_coverage]
+  properties:
+    requests:
+      type: integer
+    success:
+      type: integer
+    success_rate:
+      type: number
+      description: 0–1（UI ×100 保留 1 位）
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    usage_unknown_rows:
+      type: integer
+      description: 路由归属未知行数
+    cost_estimate:
+      type: [number, "null"]
+      description: 估算成本（元）；null=无计价证据（UI 显「未计价」，不冒认 ¥0）
+    cost_coverage:
+      type: string
+      enum: [priced, partial, unpriced]
+      description: partial=部分未计价（金额为下界，UI 标注）；unpriced=金额必为 null
+    cache_share:
+      type: [number, "null"]
+      description: KV 前缀缓存命中 token 份额（0–1）；分母无数据 null（≠0%）
+      x-note: 非响应缓存命中率
+
+MonitorReportModelRow:
+  type: object
+  required: [model, location, requests, tokens_in, tokens_out]
+  properties:
+    model:
+      type: [string, "null"]
+      description: 目标模型名（缺失行 UI 显 —）
+    location:
+      type: string
+      enum: [local, cloud, unknown]
+      description: unknown=路由未知（2026-11-29 裁决：不进模型分解）
+    provider:
+      type: [string, "null"]
+      description: 云供应商（本地行为 null）
+    requests:
+      type: integer
+    success:
+      type: integer
+    success_rate:
+      type: number
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    cache_share:
+      type: [number, "null"]
+    cost_estimate:
+      type: [number, "null"]
+    cost_coverage:
+      type: string
+      enum: [priced, partial, unpriced]
+    p50_ttft_ms:
+      type: [number, "null"]
+      description: TTFT P50（毫秒；无样本 null）
+    p95_ttft_ms:
+      type: [number, "null"]
+
+MonitorReportAgentRow:
+  type: object
+  required: [agent, requests, tokens_in, tokens_out]
+  properties:
+    agent:
+      type: string
+      description: 客户端标识；"unknown"=分类器未命中（可认领，monitor.js 预填 unassigned 真 UA）；"unidentified"=agent 空串历史/漏点行（只标注不出按钮）
+    requests:
+      type: integer
+    success:
+      type: integer
+    success_rate:
+      type: number
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    cache_share:
+      type: [number, "null"]
+    cost_estimate:
+      type: [number, "null"]
+    cost_coverage:
+      type: string
+      enum: [priced, partial, unpriced]
+    p50_ttft_ms:
+      type: [number, "null"]
+    p95_ttft_ms:
+      type: [number, "null"]
+
+MonitorReportSeriesBucket:
+  type: object
+  required: [bucket_start, bucket_end, local, cloud, unknown]
+  properties:
+    bucket_start:
+      type: number
+      description: 桶起点（epoch 秒；UI 按窗口派生标签 1h=HH:MM / 24h=HH:00 / 7d,30d=MM-DD）
+    bucket_end:
+      type: number
+    requests:
+      type: integer
+    success:
+      type: integer
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    local:
+      $ref: '#/MonitorReportSeriesSide'
+    cloud:
+      $ref: '#/MonitorReportSeriesSide'
+    unknown:
+      $ref: '#/MonitorReportSeriesSide'
+
+MonitorReportSeriesSide:
+  type: object
+  # 终审 M1：对外键集恰为契约五键——内部 cost/priced 在出报告前剥离，
+  # 计价统一走 cost_estimate（number|null，unpriced 桶为 null 而非 0，
+  # 形状与 priced 桶一致）。
+  required: [requests, tokens_in, tokens_out, tokens_in_cached, cost_estimate]
+  properties:
+    requests:
+      type: integer
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    cost_estimate:
+      type: [number, "null"]
+      x-note: 桶位计价下界；unpriced 桶为 null（不归 0），partial 语义同 totals
+
+DevicePowerResponse:
+  type: object
+  required: [gran, price_yuan_per_kwh, buckets, totals, available, stream]
+  properties:
+    gran:
+      type: string
+      enum: [hour, day, week, month]
+    price_yuan_per_kwh:
+      type: number
+      description: 电价（元/度）
+    buckets:
+      type: array
+      items:
+        $ref: '#/DevicePowerBucket'
+    totals:
+      $ref: '#/DevicePowerTotals'
+    available:
+      type: boolean
+      description: 有样本才 true；false=覆盖不足（UI 显「暂不可用」，不计入合计）
+    stream:
+      type: string
+      description: 采样流标识（aggregate=当前聚合流）
+
+DevicePowerBucket:
+  type: object
+  required: [t, avg_w, kwh, cum_kwh, cum_yuan]
+  properties:
+    t:
+      type: integer
+      description: 桶起点（epoch 秒）
+    avg_w:
+      type: [number, "null"]
+      description: 桶均功率（瓦）；缺测 null（UI 计「缺测 N 桶」）
+    kwh:
+      type: number
+    cum_kwh:
+      type: number
+    cum_yuan:
+      type: number
+
+DevicePowerTotals:
+  type: object
+  required: [kwh, yuan, avg_w, count]
+  properties:
+    kwh:
+      type: number
+    yuan:
+      type: number
+      description: 估算电费（元）；available=false 时不代表 0，UI 显 —
+    avg_w:
+      type: [number, "null"]
+      description: 全区间平均功率；无有效桶 null
+    count:
+      type: integer
+      description: 参与聚合的采样条数

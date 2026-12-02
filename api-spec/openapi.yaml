@@ -1998,6 +1998,85 @@ paths:
                 $ref: ./components/schemas.yaml#/ErrorResponse
 
   # ═══════════════════════════════════════════════════════════════
+  # 用量数据（D2 用量页岛消费；只读，无鉴权 401 路径——issue #47 本机零门槛）
+  # ═══════════════════════════════════════════════════════════════
+
+  /api/monitor-report:
+    get:
+      tags: [Monitoring]
+      summary: 同快照用量报告（键集分页全量扫描）
+      description: |
+        window=1h|24h|7d|30d（默认 24h），scope=all|local|cloud（默认 all）。
+        30d 桶为 24h 粒度等分合成（不冒称本地自然日对齐）。短 TTL 单飞缓存；
+        改价后指纹失配即重建（M2）。cost_coverage：priced=全计价 /
+        partial=部分未计价（金额为下界）/ unpriced=无计价证据（金额 null，
+        不冒认 ¥0）。cache_share 分母无数据为 null（不画 0%）。
+      operationId: getMonitorReport
+      parameters:
+        - name: window
+          in: query
+          schema:
+            type: string
+            enum: ["1h", "24h", "7d", "30d"]
+          description: 统计窗口（缺省 24h）
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [all, local, cloud]
+          description: 路由范围（缺省 all）
+      responses:
+        "200":
+          description: 用量报告
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/MonitorReportResponse
+        "400":
+          description: window/scope 非法
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "500":
+          description: monitor report unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /api/device_power:
+    get:
+      tags: [Monitoring]
+      summary: 设备功耗分桶序列（当前聚合流，GPU 板卡估算）
+      description: |
+        gran=hour|day|week|month（缺省 hour；用量页按窗口映射 1h→hour、
+        24h→day、7d→week、30d→month）。5min TTL 单飞缓存。桶缺测
+        avg_w=null（不计入合计，不把缺测当免费）。聚合覆盖区间与报告
+        窗口系统性错位——金额旁必须披露来源区间。
+      operationId: getDevicePower
+      parameters:
+        - name: gran
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+          description: 聚合粒度（缺省 hour）
+      responses:
+        "200":
+          description: 功耗序列
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DevicePowerResponse
+        "500":
+          description: device power series unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  # ═══════════════════════════════════════════════════════════════
   # 异常事件（R9 环缓冲；legacy anomaly.js 与 AtlasFabric anomaly 岛共同消费）
   # ═══════════════════════════════════════════════════════════════
 
