@@ -21,19 +21,23 @@ from inferfabric.dashboard import read_island_asset
 def _make_legacy_dir(tmp_path: Path) -> Path:
     (tmp_path / "base.html").write_text(
         "<html><head></head><body>"
-        "<!-- FRAGMENT:status --><!-- FRAGMENT:security -->"
-        "STORE:{<!-- JS:store -->}SEC:{<!-- JS:security -->}"
+        "<!-- FRAGMENT:status --><!-- FRAGMENT:anomaly --><!-- FRAGMENT:security -->"
+        "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
     (frags / "status.html").write_text("<div id='legacy-status'>ok</div>",
                                        encoding="utf-8")
+    (frags / "anomaly.html").write_text(
+        "<section id='tab-anomaly' data-sub='anomalies'>LEGACY-ANOM</section>",
+        encoding="utf-8")
     (frags / "security.html").write_text(
         "<section id='tab-security' data-sub='auth'>LEGACY-SEC</section>",
         encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
     (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
+    (js / "anomaly.js").write_text("window.LEGACY_ANOMALY=1;", encoding="utf-8")
     (js / "security.js").write_text("window.LEGACY_SECURITY=1;", encoding="utf-8")
     return tmp_path
 
@@ -139,6 +143,44 @@ def test_island_mode_independent_of_dist_index_existence(tmp_path, monkeypatch):
     html = dashboard.get_html()
     assert '<div id="af-island-security"' in html
     assert "P0-SKELETON" not in html
+
+
+def test_multi_island_swap(tmp_path, monkeypatch):
+    """P2 槽位1：注册表多岛——anomaly（requests 子页 data-sub=anomalies）与
+    security 各自装配，legacy JS 各自退场，互不干扰。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "security.js").write_text("console.log('SEC');", encoding="utf-8")
+    (islands / "anomaly.js").write_text("console.log('ANOM');", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-security"' in html
+    assert '<script type="module" src="/dist/islands/security.js"></script>' in html
+    assert '<div id="af-island-anomaly"' in html
+    assert '<script type="module" src="/dist/islands/anomaly.js"></script>' in html
+    assert 'data-sub="anomalies"' in html
+    assert "LEGACY-ANOM" not in html
+    assert "window.LEGACY_ANOMALY=1;" not in html
+    assert "LEGACY-SEC" not in html
+    assert "window.LEGACY_SECURITY=1;" not in html
+    # 邻页与未入库岛照旧 legacy
+    assert "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
+
+
+def test_multi_island_partial_bundles_fallback_independently(tmp_path, monkeypatch):
+    """只入库了 anomaly 岛 → anomaly 换岛、security 逐岛回退 legacy（独立降级）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "anomaly.js").write_text("console.log('ANOM');", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-anomaly"' in html
+    assert "LEGACY-ANOM" not in html
+    assert '<div id="af-island-security"' not in html
+    assert "LEGACY-SEC" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──

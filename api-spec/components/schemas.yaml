@@ -1137,3 +1137,46 @@ SecurityRevokeKeyResponse:
     status:
       type: string
       enum: [ok]
+
+# ── 异常事件（/api/anomalies，R9 环缓冲） ──────────────────────────────
+
+AnomalyEvent:
+  type: object
+  required: [id, ts, category, severity, message]
+  properties:
+    id:
+      type: string
+      description: 事件唯一 id
+    ts:
+      type: number
+      description: 事件时间（epoch 秒，浮点）；服务端按时间倒序返回
+    category:
+      type: string
+      enum: [routing, model, auth, config, cloud]
+    severity:
+      type: string
+      enum: [info, warning, error, critical]
+    model:
+      type: [string, "null"]
+      description: 关联模型（如有）
+    message:
+      type: string
+    status_code:
+      type: [integer, "null"]
+      description: 关联 HTTP 状态码（如有）
+    possible_cause:
+      type: [string, "null"]
+    detail:
+      type: [string, "null"]
+
+AnomaliesResponse:
+  type: object
+  required: [events, count]
+  properties:
+    events:
+      type: array
+      items:
+        $ref: '#/AnomalyEvent'
+    count:
+      type: integer
+      description: 本页事件数（= events 长度）
