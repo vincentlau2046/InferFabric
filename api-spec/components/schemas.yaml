@@ -1477,10 +1477,11 @@ UninstallPreviewResponse:
 PacksErrorResponse:
   type: object
   description: >
-    能力包控制面错误（issue #49 自解释载荷）：error 机器短语必出；
+    能力包控制面错误（issue #49 自解释载荷）：error 机器短语通常必出——
+    例外：uninstall 409 仅 {affected_pools}（客户端以 HTTP 状态码兜底）。
     reason/kind/message/action 按端点与失败类别出现；affected_pools 出现于
-    卸载 409/400；decision 出现于安装 422 准入拒绝。401 由 _admin 包装层产生。
-  required: [error]
+    卸载 409/400；decision 出现于安装 422 准入拒绝。门禁拒绝为 403
+    （issue #47 零凭证——untrusted peer/host/origin，经 _admin 包装层）。
   properties:
     error:
       type: string

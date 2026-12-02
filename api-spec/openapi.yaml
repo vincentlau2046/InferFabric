@@ -1305,8 +1305,10 @@ paths:
   # ═══════════════════════════════════════════════════════════════
   # 能力包（PK 生命周期；legacy packs.js 与 AtlasFabric packs 岛共同消费）
   # 错误形态：issue #49 自解释载荷 {error, reason?, kind?, message?, action?,
-  # affected_pools?, decision?}——message 是人话，error 是机器短语；
-  # 401 由 _admin 包装层产生（API key 未通过），写操作失败不自动重试。
+  # affected_pools?, decision?}——message 是人话，error 是机器短语（例外：
+  # uninstall 409 仅 {affected_pools}）；门禁 = issue #47 零凭证 403
+  # （untrusted peer/host/origin，经 _admin 包装层），无 API-key 401 路径；
+  # 写操作失败不自动重试。
   # ═══════════════════════════════════════════════════════════════
 
   /admin/packs/catalog:
@@ -1325,8 +1327,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksCatalogResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1349,8 +1351,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksStatusResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1368,8 +1370,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksPolicy
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1399,8 +1401,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1434,8 +1436,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1489,8 +1491,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1521,8 +1523,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/UninstallPreviewResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
@@ -1562,8 +1564,8 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
-        "401":
-          description: 鉴权拒绝
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
           content:
             application/json:
               schema:
