@@ -1142,6 +1142,155 @@ paths:
                 type: object
 
   # ═══════════════════════════════════════════════════════════════
+  # 本机客户端接入（F10 Connect 控制面；legacy connect.js 与 AtlasFabric
+  # connect 岛共同消费）。门禁：对端/Host/Origin（issue #47 零凭证）；
+  # 写操作显式 confirmed:true + expected_revision CAS；409=conflict 须
+  # 重读状态重新确认，绝不自动重试；响应 no-store，绝不回显 api_key/原配置。
+  # ═══════════════════════════════════════════════════════════════
+
+  /admin/connect/status:
+    get:
+      tags: [Dashboard]
+      summary: 本机客户端接入状态（只读 inspect）
+      description: |
+        返回 Claude Code / Codex 各自的 {client, state, target, revision}。
+        进入页面只 GET 不改配置；revision 留作写回 CAS 的 expected_revision。
+        不展示原配置正文或旧 URL。
+      operationId: getConnectStatus
+      responses:
+        "200":
+          description: 各客户端接入状态
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectStatusResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（untrusted peer/host/origin）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "422":
+          description: inspect 不可用（unavailable）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+
+  /admin/connect/apply:
+    post:
+      tags: [Dashboard]
+      summary: 托管客户端配置到本网关（显式确认 + CAS）
+      description: |
+        把客户端配置指向本网关（保留其余设置；写入前自动备份，可一键回退）。
+        key 校验：key_id 必须命中 api_key 且密钥活动（统一 400 invalid_key，
+        不区分命中情况）。409=配置已外部变化——重读状态重新确认，不自动重试。
+        写入后需重启对应客户端生效。
+      operationId: postConnectApply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ConnectApplyRequest
+      responses:
+        "200":
+          description: 写入后的客户端状态（no-store）
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectClientStatus
+        "400":
+          description: invalid_request（形态/confirmed/缺 key）或 invalid_key
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "409":
+          description: conflict——expected_revision 已过期（外部修改）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "422":
+          description: unavailable（备份/事务不可用）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "500":
+          description: io_error（事务内部错误，不泄漏细节）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+
+  /admin/connect/rollback:
+    post:
+      tags: [Dashboard]
+      summary: 回退客户端配置到写入前备份（显式确认 + CAS）
+      description: 409 语义同 apply。无备份/已回退尽 → 422 unavailable。
+      operationId: postConnectRollback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ConnectRollbackRequest
+      responses:
+        "200":
+          description: 回退后的客户端状态（no-store）
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectClientStatus
+        "400":
+          description: invalid_request（形态/confirmed）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "409":
+          description: conflict——expected_revision 已过期
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "422":
+          description: unavailable（无备份可回退）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "500":
+          description: io_error
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+
+  # ═══════════════════════════════════════════════════════════════
   # 异常事件（R9 环缓冲；legacy anomaly.js 与 AtlasFabric anomaly 岛共同消费）
   # ═══════════════════════════════════════════════════════════════
 

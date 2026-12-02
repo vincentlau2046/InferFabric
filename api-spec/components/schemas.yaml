@@ -1180,3 +1180,80 @@ AnomaliesResponse:
     count:
       type: integer
       description: 本页事件数（= events 长度）
+
+ConnectClientStatus:
+  type: object
+  description: 单个本机客户端的接入状态（inspect 快照；revision 是 CAS 乐观锁 token）
+  required: [client, state, target, revision]
+  properties:
+    client:
+      type: string
+      enum: [claude, codex]
+    state:
+      type: string
+      enum: [managed, unmanaged, missing_file, missing_directory, conflict]
+      description: |
+        managed=已托管；unmanaged=未托管（现有配置将保留）；missing_file=未创建
+        配置文件；missing_directory=客户端目录不存在（首次接入将创建）；
+        conflict=状态冲突（配置被外部修改，需人工处理后重试）
+    target:
+      type: string
+      enum: [this_gateway, other, unset, unknown]
+    revision:
+      type: string
+      description: CAS 乐观锁 token——写回必须原样带 expected_revision
+
+ConnectStatusResponse:
+  type: object
+  required: [clients]
+  properties:
+    clients:
+      type: array
+      items:
+        $ref: '#/ConnectClientStatus'
+
+ConnectApplyRequest:
+  type: object
+  description: 托管到本网关（显式确认才写入；api_key 一次性明文，服务端绝不回显）
+  required: [client, expected_revision, confirmed, key_id, api_key]
+  properties:
+    client:
+      type: string
+      enum: [claude, codex]
+    expected_revision:
+      type: string
+      description: 来自最近一次 status 的 revision（409=已变化，须重读重确认）
+    confirmed:
+      type: boolean
+      enum: [true]
+    key_id:
+      type: string
+      description: 使用已有 API 密钥的 id（明文不回显，遗失请重建）
+    api_key:
+      type: string
+      description: 该密钥的明文（仅本次写入使用）
+
+ConnectRollbackRequest:
+  type: object
+  description: 回退到写入前备份（显式确认才执行）
+  required: [client, expected_revision, confirmed]
+  properties:
+    client:
+      type: string
+      enum: [claude, codex]
+    expected_revision:
+      type: string
+    confirmed:
+      type: boolean
+      enum: [true]
+
+ConnectErrorResponse:
+  type: object
+  description: Connect 控制面错误（{error, code} 形态；409=conflict 不自动重试）
+  required: [error, code]
+  properties:
+    error:
+      type: string
+    code:
+      type: string
+      enum: [invalid_request, conflict, unavailable, io_error, invalid_key, forbidden]
