@@ -1,0 +1,189 @@
+"""P1b island 接缝 — legacy 壳 + React 岛（atlasfabric-plan v1.1 §5.1 接缝 #1/#2）。
+
+接缝定式：island 模式 = legacy 页 + 岛 script 标签（**非**整页 dist 模式）——
+- base.html 壳 + router.js 哈希契约原样保留（K4：P2 slot 12 前不换壳）；
+- 岛 bundle 由 dist-sync 入库 dist/islands/，静态路由 /dist/islands/<file> 伺服；
+- 开关 IFF_DASHBOARD_ISLANDS（缺省关）+ 逐岛存在性回退：bundle 缺失 → legacy
+  原样（strangler「旧页随时可用」，§5.3）；
+- 静态资源读取 containment：只出 dist/islands/ 内的 .js/.css，路径穿越拒绝。
+"""
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import inferfabric.dashboard as dashboard
+from inferfabric.dashboard import read_island_asset
+
+
+# ── 夹具：legacy 装配的最小结构（security fragment + 两个 JS 占位） ──
+
+def _make_legacy_dir(tmp_path: Path) -> Path:
+    (tmp_path / "base.html").write_text(
+        "<html><head></head><body>"
+        "<!-- FRAGMENT:status --><!-- FRAGMENT:security -->"
+        "STORE:{<!-- JS:store -->}SEC:{<!-- JS:security -->}"
+        "</body></html>", encoding="utf-8")
+    frags = tmp_path / "fragments"
+    frags.mkdir()
+    (frags / "status.html").write_text("<div id='legacy-status'>ok</div>",
+                                       encoding="utf-8")
+    (frags / "security.html").write_text(
+        "<section id='tab-security' data-sub='auth'>LEGACY-SEC</section>",
+        encoding="utf-8")
+    js = tmp_path / "js"
+    js.mkdir()
+    (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
+    (js / "security.js").write_text("window.LEGACY_SECURITY=1;", encoding="utf-8")
+    return tmp_path
+
+
+def _make_islands(tmp_path: Path) -> Path:
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "security.js").write_text("console.log('ISLAND-SEC-JS');",
+                                         encoding="utf-8")
+    (islands / "security.css").write_text(".af-island{color:red}",
+                                          encoding="utf-8")
+    return islands
+
+
+@pytest.fixture(autouse=True)
+def _reset_cache(monkeypatch):
+    monkeypatch.setattr(dashboard, "_cached_html", None)
+    yield
+
+
+# ── 装配契约 ──
+
+def test_islands_require_env_flag(tmp_path, monkeypatch):
+    """开关未置位 → 即使岛 bundle 在也走 legacy（生产安全缺省，P0 同款语义）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    _make_islands(tmp_path)
+    monkeypatch.delenv("IFF_DASHBOARD_ISLANDS", raising=False)
+    html = dashboard.get_html()
+    assert "LEGACY-SEC" in html
+    assert "window.LEGACY_SECURITY=1;" in html
+    assert "af-island" not in html
+
+
+def test_island_swap_replaces_fragment_and_skips_legacy_js(tmp_path, monkeypatch):
+    """开关开 + bundle 在 → security 片段换岛挂载点，legacy security.js 不再内联，
+    其余片段/JS 原样（逐岛替换，不伤邻页）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    _make_islands(tmp_path)
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    # 岛挂载点 + 外链 bundle（router 哈希契约的壳元素保留：tab-security + data-sub）
+    assert '<div id="af-island-security"' in html
+    assert '<script type="module" src="/dist/islands/security.js"></script>' in html
+    assert '<link rel="stylesheet" href="/dist/islands/security.css">' in html
+    assert 'id="tab-security"' in html
+    assert 'data-sub="auth"' in html
+    # legacy security 产物退场
+    assert "LEGACY-SEC" not in html
+    assert "window.LEGACY_SECURITY=1;" not in html
+    # 邻页不受影响
+    assert "LEGACY-STATUS" in html or "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
+
+
+def test_island_missing_bundle_falls_back_to_legacy(tmp_path, monkeypatch):
+    """开关开但 bundle 缺失（fresh 安装 / dist-sync 未跑）→ legacy 原样。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert "LEGACY-SEC" in html
+    assert "window.LEGACY_SECURITY=1;" in html
+    assert "af-island" not in html
+
+
+def test_island_css_optional(tmp_path, monkeypatch):
+    """bundle 只有 .js（无独立样式）→ 片段照换，link 省略。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "security.js").write_text("console.log('J ONLY');", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-security"' in html
+    assert "security.css" not in html
+    assert "LEGACY-SEC" not in html
+
+
+def test_island_cache_and_invalidate(tmp_path, monkeypatch):
+    """岛装配与 legacy/dist 同一启动缓存语义（N7）：缓存身份 + 热重载失效。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    _make_islands(tmp_path)
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    first = dashboard.get_html()
+    assert "af-island-security" in first
+    assert dashboard.get_html() is first
+    (tmp_path / "dist" / "islands" / "security.js").write_text(
+        "console.log('V2');", encoding="utf-8")
+    dashboard.invalidate_cache()
+    assert dashboard.get_html() is not first
+    assert 'console.log(\'V2\');' not in dashboard.get_html()  # 外链，不内联 — 缓存重建后片段仍为挂载点
+    assert '<div id="af-island-security"' in dashboard.get_html()
+
+
+# ── 静态资源数据面（read_island_asset） ──
+
+def test_read_island_asset_js_and_css(tmp_path, monkeypatch):
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", tmp_path)
+    _make_islands(tmp_path)
+    body, ctype = read_island_asset("security.js")
+    assert body == "console.log('ISLAND-SEC-JS');"
+    assert ctype == "application/javascript"
+    body, ctype = read_island_asset("security.css")
+    assert ctype == "text/css"
+
+
+def test_read_island_asset_rejects_traversal_and_foreign_types(tmp_path, monkeypatch):
+    """containment：只出 dist/islands/ 内的 .js/.css；穿越/子目录/其它扩展名拒绝。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", tmp_path)
+    _make_islands(tmp_path)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("top", encoding="utf-8")
+    for bad in ["../secret.txt", "..%2fsecret.txt", "sub/security.js",
+                "security.html", "", ".", "..", "security.js/../x"]:
+        assert read_island_asset(bad) is None, bad
+
+
+def test_read_island_asset_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", tmp_path)
+    _make_islands(tmp_path)
+    assert read_island_asset("nope.js") is None
+
+
+# ── handler 侧（函数级假 self 直测，test_connect_admin 同式） ──
+
+class _FakeHandler:
+    def __init__(self, path: str):
+        self.proxy = SimpleNamespace()
+        self.path = path
+        self.island_served: str | None = None
+        self.json_sent: tuple | None = None
+
+    def _serve_island(self, path: str) -> None:
+        self.island_served = path
+
+    def _send_json(self, data, status=200, extra_headers=None):
+        self.json_sent = (data, status)
+
+
+def test_do_get_routes_island_prefix(monkeypatch):
+    """do_GET 对 /dist/islands/ 前缀走岛静态分支（404 兜底之外的动态段同式）。"""
+    from inferfabric.proxy.handler import ProxyHandler
+    fake = _FakeHandler("/dist/islands/security.js")
+    ProxyHandler.do_GET(fake)
+    assert fake.island_served == "/dist/islands/security.js"
+    assert fake.json_sent is None
+
+
+def test_do_get_unknown_path_still_404(monkeypatch):
+    from inferfabric.proxy.handler import ProxyHandler
+    fake = _FakeHandler("/dist/islands-nope/x.js")
+    ProxyHandler.do_GET(fake)
+    assert fake.island_served is None
+    assert fake.json_sent is not None and fake.json_sent[1] == 404
