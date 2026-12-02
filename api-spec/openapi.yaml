@@ -1828,6 +1828,12 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/ErrorResponse
+        "500":
+          description: security init failed（console-password 首设顺带初始化密钥库失败）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
         "503":
           description: security store 不可用
           content:
@@ -1875,6 +1881,18 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/ErrorResponse
+        "413":
+          description: 请求体过大（request too large）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "429":
+          description: 登录限流（60s 内 ≥5 次失败）或会话总数超上限（128）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
         "503":
           description: security store 不可用
           content:
@@ -1918,6 +1936,12 @@ paths:
                 $ref: ./components/schemas.yaml#/ErrorResponse
         "403":
           description: 对端/Host/Origin 门禁拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "413":
+          description: 请求体过大（request too large）
           content:
             application/json:
               schema:
