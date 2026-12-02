@@ -1257,3 +1257,247 @@ ConnectErrorResponse:
     code:
       type: string
       enum: [invalid_request, conflict, unavailable, io_error, invalid_key, forbidden]
+
+# ═══════════════════════════════════════════════════════════════════
+# 能力包（PK 生命周期；packs.js / AtlasFabric packs 岛共同消费）
+# ═══════════════════════════════════════════════════════════════════
+
+AffectedPool:
+  type: object
+  description: 卸载将清除的模型池候选（执行时服务端重算，预览仅供参考）
+  required: [pool]
+  properties:
+    pool:
+      type: string
+    candidate_id:
+      type: string
+      nullable: true
+    model_name:
+      type: string
+      nullable: true
+
+PacksCatalogEntry:
+  type: object
+  description: 目录条目（官方包 + 自定义包统一目录；manifest 为自由形态对象）
+  required: [pack_id, display_name, summary, tags, capability, builtin, risk_level, manifest]
+  properties:
+    pack_id:
+      type: string
+    display_name:
+      type: string
+    summary:
+      type: string
+    tags:
+      type: array
+      items: { type: string }
+    capability:
+      type: string
+      enum: [llm, vl, embedding, rerank, asr, tts, ocr]
+    builtin:
+      type: boolean
+    risk_level:
+      type: string
+    manifest:
+      type: object
+      description: 能力包 Manifest（自由形态；目录渲染不展开）
+      additionalProperties: true
+    decision:
+      type: object
+      nullable: true
+      description: 安装期准入决策快照（可选附加；渲染目录绝不探测设备）
+      additionalProperties: true
+    user_custom:
+      type: boolean
+      description: 自定义包标记（校验链未走完的失败残项也占位出现，可重试）
+
+PacksCatalogResponse:
+  type: object
+  required: [packs]
+  properties:
+    packs:
+      type: array
+      items:
+        $ref: '#/PacksCatalogEntry'
+
+PackStatusRecord:
+  type: object
+  description: |
+    装机记录。stage 全集 = preflight/staging/downloading/verifying/
+    preparing_runtime/writing_config/isolated_healthcheck/gateway_reload/
+    installed + failed + 终态 degraded/removed/available；未知值中性回退。
+    failed 行自解释（reason/kind/message/action；kind=download 可重试）。
+    无下载字节数、无百分比——消费方不得伪造进度。
+  required: [pack_id, pack_version, status, stage, sandbox_degraded, install_path, installed_at, affected_pools]
+  properties:
+    pack_id:
+      type: string
+    pack_version:
+      type: string
+    status:
+      type: string
+      description: 记录态（installed/failed/…；进行中时被实时 stage 覆盖）
+    stage:
+      type: string
+      description: 当前阶段（含终态；安装中条目实时推进）
+    error:
+      type: string
+      nullable: true
+    sandbox_degraded:
+      type: boolean
+    install_path:
+      type: string
+      nullable: true
+      description: 已装包的预设安装位置（仅 installed 态给出）
+    installed_at:
+      type: integer
+      nullable: true
+      description: Unix 秒
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+    reason:
+      type: string
+      nullable: true
+      description: issue #49 自解释——登记过的失败原因码
+    kind:
+      type: string
+      nullable: true
+      description: 失败类别（download 等；download 类给重试按钮）
+    message:
+      type: string
+      nullable: true
+      description: 人话失败原因（回退原文）
+    action:
+      type: string
+      nullable: true
+      description: 建议下一步动作
+
+PacksStatusResponse:
+  type: object
+  required: [packs]
+  properties:
+    packs:
+      type: array
+      items:
+        $ref: '#/PackStatusRecord'
+
+PacksPolicy:
+  type: object
+  description: 装机策略（保存后对后续装机即时生效）
+  required: [max_model_parameters_b, system_reserved_memory_mb]
+  properties:
+    max_model_parameters_b:
+      type: integer
+      minimum: 1
+      description: 最大模型参数量（B）；超限不予装机
+    system_reserved_memory_mb:
+      type: integer
+      minimum: 1024
+      maximum: 65536
+      description: 系统保留内存（MiB）；预算 B = RAM − 保留
+
+PacksInstallRequest:
+  type: object
+  required: [pack_id]
+  properties:
+    pack_id:
+      type: string
+      minLength: 1
+    gpu_devices:
+      type: string
+      description: 可选设备域（数字设备号，如 "0" 或 "0,1"；形态非法 400）
+      pattern: '^[0-9]+(,[0-9]+)*$'
+
+PacksAcceptedResponse:
+  type: object
+  description: 安装/自定义安装受理（202；进度走 status 状态机）
+  required: [pack_id, status]
+  properties:
+    pack_id:
+      type: string
+    status:
+      type: string
+      description: 起始阶段（preflight 或 downloading）
+      enum: [preflight, downloading]
+
+PacksCustomRequest:
+  type: object
+  description: 自定义包安装请求（校验链后台执行；capability 服务端只收 3 种）
+  required: [name, url, capability]
+  properties:
+    name:
+      type: string
+      minLength: 1
+    url:
+      type: string
+      minLength: 1
+    capability:
+      type: string
+      enum: [llm, vl, embedding]
+      description: 需复用已装 llama.cpp 引擎试加载；无引擎 400
+    sha256:
+      type: string
+      description: 可选；留空跳过强校验
+
+PacksUninstallRequest:
+  type: object
+  required: [pack_id, confirmed]
+  properties:
+    pack_id:
+      type: string
+      minLength: 1
+    confirmed:
+      type: boolean
+      description: 显式确认；false 且有关联候选 → 409 {affected_pools}
+
+PacksUninstallResponse:
+  type: object
+  required: [pack_id, status, affected_pools]
+  properties:
+    pack_id:
+      type: string
+    status:
+      type: string
+      enum: [removed]
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+
+UninstallPreviewResponse:
+  type: object
+  required: [affected_pools]
+  properties:
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+
+PacksErrorResponse:
+  type: object
+  description: >
+    能力包控制面错误（issue #49 自解释载荷）：error 机器短语必出；
+    reason/kind/message/action 按端点与失败类别出现；affected_pools 出现于
+    卸载 409/400；decision 出现于安装 422 准入拒绝。401 由 _admin 包装层产生。
+  required: [error]
+  properties:
+    error:
+      type: string
+    reason:
+      type: string
+    kind:
+      type: string
+    message:
+      type: string
+      description: 人话优先（422 时 message 是可读解释，error 是机器短语）
+    action:
+      type: string
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+    decision:
+      type: object
+      additionalProperties: true
+      description: 安装准入决策细节（422）

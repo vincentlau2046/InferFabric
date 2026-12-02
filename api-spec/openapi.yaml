@@ -1303,6 +1303,285 @@ paths:
                 $ref: ./components/schemas.yaml#/ConnectErrorResponse
 
   # ═══════════════════════════════════════════════════════════════
+  # 能力包（PK 生命周期；legacy packs.js 与 AtlasFabric packs 岛共同消费）
+  # 错误形态：issue #49 自解释载荷 {error, reason?, kind?, message?, action?,
+  # affected_pools?, decision?}——message 是人话，error 是机器短语；
+  # 401 由 _admin 包装层产生（API key 未通过），写操作失败不自动重试。
+  # ═══════════════════════════════════════════════════════════════
+
+  /admin/packs/catalog:
+    get:
+      tags: [Dashboard]
+      summary: 能力包目录（只读；官方包 + 自定义包同目录）
+      description: |
+        惰性加载一次即可（目录静态）。官方包带 manifest 准入决策
+        （decision 可选）；自定义包带 user_custom:true，校验链未走完的
+        失败残项也占位出现（可重试）。
+      operationId: getPacksCatalog
+      responses:
+        "200":
+          description: 目录条目集
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksCatalogResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  /admin/packs/status:
+    get:
+      tags: [Dashboard]
+      summary: 装机状态机（阶段实时；无下载字节数/百分比）
+      description: |
+        stage 全集 = INSTALL_STAGES 9 态 + failed + 终态 degraded/removed/
+        available；未知值中性回退原文显示，不伪造进度。failed 行自解释
+        （reason/kind/message/action）；kind=download 的失败可用 install
+        重试（同一校验链）。消费方在页签激活期间轮询，切出即停。
+      operationId: getPacksStatus
+      responses:
+        "200":
+          description: 装机记录集（含进行中条目的实时阶段覆盖）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksStatusResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  /admin/packs/policy:
+    get:
+      tags: [Dashboard]
+      summary: 装机策略（准入预算与系统保留）
+      operationId: getPacksPolicy
+      responses:
+        "200":
+          description: 当前策略
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksPolicy
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+    post:
+      tags: [Dashboard]
+      summary: 保存装机策略（保存后对后续装机即时生效）
+      description: max_model_parameters_b ≥1；system_reserved_memory_mb ∈
+        [1024, 65536] MiB。非法值 400，不部分保存。
+      operationId: postPacksPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/PacksPolicy
+      responses:
+        "200":
+          description: 保存后的策略（回显）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksPolicy
+        "400":
+          description: 非整数或越界
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  /admin/packs/install:
+    post:
+      tags: [Dashboard]
+      summary: 开始安装能力包（Catalog-only；URL/hash 后端冻结）
+      description: |
+        202 = 安装事务已入后台线程（进度走 status 轮询）。422 = 安装期
+        三维准入拒绝（平台/隔离/资源，decision 附判定细节）；kind=download
+        的失败重试复用本端点。同包进行中或已装 → 409（已装包重装须先卸载）。
+      operationId: postPacksInstall
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/PacksInstallRequest
+      responses:
+        "202":
+          description: 已受理（preflight 起）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksAcceptedResponse
+        "400":
+          description: gpu_devices 形态非法（仅数字设备号）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "404":
+          description: 未知 pack_id（自定义失败残项除外——残项可重试）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "409":
+          description: 已安装（须先卸载）或安装进行中
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "422":
+          description: 准入拒绝（平台/隔离/资源三维；decision 附细节）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  /admin/packs/custom:
+    post:
+      tags: [Dashboard]
+      summary: 自定义包安装（URL 拉取 → 校验链 → 隔离健康检查）
+      description: |
+        仅 name/url/capability/sha256?；校验链在后台线程执行，进度与结果
+        走 status 状态机。capability 服务端只收 llm/vl/embedding（需复用
+        已装 llama.cpp 引擎做试加载；无引擎 → 400 no_llama_cpp_engine）。
+        同名已存在（目录或已装）→ 409；上次校验未走完的失败残项可直接
+        重新提交覆盖（修正链接后无需先卸载）。
+      operationId: postPacksCustom
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/PacksCustomRequest
+      responses:
+        "202":
+          description: 已受理（downloading 起）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksAcceptedResponse
+        "400":
+          description: 请求体非法或无可复用引擎
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "409":
+          description: 同 ID 包已存在或进行中
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  /admin/packs/uninstall-preview:
+    get:
+      tags: [Dashboard]
+      summary: 卸载预览（受影响模型池候选；失败不提交卸载）
+      description: 预览 200 后客户端显式确认才 POST uninstall；预览失败
+        一律不提交。最终候选引用以服务端执行时重新计算为准。
+      operationId: getPacksUninstallPreview
+      parameters:
+        - name: pack_id
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: 受影响候选清单（可为空 = 无关联候选）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/UninstallPreviewResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "404":
+          description: 未知 pack_id
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  /admin/packs/uninstall:
+    post:
+      tags: [Dashboard]
+      summary: 卸载能力包（预览 → 显式确认 → confirmed:true）
+      description: |
+        停关联服务、删受控配置与包目录（模型权重不删）。confirmed=false
+        且有关联候选 → 409 {affected_pools}（引导先预览）；池候选清理被
+        校验拒绝 → 400（可操作，零删除副作用）。执行期新请求对该模型 503。
+      operationId: postPacksUninstall
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/PacksUninstallRequest
+      responses:
+        "200":
+          description: 已卸载（status=removed；affected_pools 回显）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksUninstallResponse
+        "400":
+          description: 池候选清理被校验拒绝（零删除副作用）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "401":
+          description: 鉴权拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "404":
+          description: 未知 pack_id
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+        "409":
+          description: 有关联候选且未确认（confirmed=false）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/PacksErrorResponse
+
+  # ═══════════════════════════════════════════════════════════════
   # 异常事件（R9 环缓冲；legacy anomaly.js 与 AtlasFabric anomaly 岛共同消费）
   # ═══════════════════════════════════════════════════════════════
 
