@@ -32,3 +32,7 @@ memory/
 # 基准原始时间戳产物不入库（保留 baseline-v*.md 汇总）
 benchmarks/baseline-*
 !benchmarks/baseline-v*.md
+
+# 岛构建产物落点（dist-sync 流程从 atlasfabric 侧复制，不入库；
+# dist/index.html 为历史 tracked 文件，保持不动）
+inferfabric/dashboard/dist/islands/

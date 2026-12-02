@@ -442,3 +442,24 @@ def test_rec_payload_failed_error_self_explanatory(mgr):
                              installed_at=1))
     row_c = {x["pack_id"]: x for x in mgr.status_payload()["packs"]}["llm.c"]
     assert row_c["reason"] is None and row_c["kind"] is None
+
+
+def test_status_in_progress_record_has_affected_pools(mgr, monkeypatch):
+    """审查 I-2/M-1 契约钉：首装无 store 记录时进行中条目也带 affected_pools
+    （openapi PackStatusRecord required 集；卸载 409 仅 {affected_pools}
+    的 error 缺省已在 PacksErrorResponse 描述层豁免，此处钉 status 面）。"""
+    import tests.unit.tests_fixtures_packs as fx
+
+    class BlockedFetcher:
+        def fetch(self, artifact, dest):
+            time.sleep(1.5)
+
+    mgr._fetcher = BlockedFetcher()
+    mgr.installer._fetcher = BlockedFetcher()
+    code, _ = mgr.start_install("llm.qwen3-4b-instruct-2507")
+    assert code == 202
+    st = mgr.status_payload()
+    rec = next(r for r in st["packs"]
+               if r["pack_id"] == "llm.qwen3-4b-instruct-2507")
+    assert rec["stage"] in ("preflight", "staging", "downloading")
+    assert rec["affected_pools"] == []

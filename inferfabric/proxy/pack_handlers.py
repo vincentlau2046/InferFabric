@@ -348,7 +348,8 @@ class PackManager:
                                   "stage": stage, "error": None,
                                   "sandbox_degraded": False,
                                   "install_path": None,
-                                  "pack_version": "", "installed_at": None})
+                                  "pack_version": "", "installed_at": None,
+                                  "affected_pools": []})
         return {"packs": packs}
 
     def _rec_payload(self, rec) -> dict:

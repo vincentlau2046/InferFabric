@@ -84,6 +84,7 @@ ISLANDS: dict[str, dict] = {
     "security": {"sub": "auth"},
     "anomaly": {"sub": "anomalies"},
     "connect": {"sub": "connect"},
+    "packs": {"sub": "packs"},
 }
 
 
