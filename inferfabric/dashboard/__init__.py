@@ -89,6 +89,11 @@ ISLANDS: dict[str, dict] = {
     # 监听器）；岛内由 packs bundle 的 WizardPanel/DeployPanel 接管。
     # bundle 缺失回退 legacy 时抑制不生效（旧页随时可用，§5.3）。
     "packs": {"sub": "packs", "js_suppressed": ["deploy", "wizard"]},
+    # P2 槽位5：settings（系统子页）整页四卡（授权设置/Key 保护密码/网关控制/
+    # 关于）+ 一次性 key 回显区全部随岛换装退场，legacy settings.js（渲染
+    # setBody/pwBody 的死代码）抑制；岛内由 settings bundle 的 SettingsPanel 接管。
+    # bundle 缺失回退 legacy 时抑制不生效——密码/明文 key 流原样（§5.3）。
+    "settings": {"sub": "sys", "js_suppressed": ["settings"]},
 }
 
 

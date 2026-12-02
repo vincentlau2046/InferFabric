@@ -1055,8 +1055,8 @@ SecurityStatusResponse:
       description: 密钥存储可用（SecurityAuth 就位）
     policy:
       type: [string, "null"]
-      enum: [all, off, null]
-      description: 新请求策略；off 是迁移宽限，不等于无需鉴权
+      enum: [all, off, pools, null]
+      description: 新请求策略；off 是迁移宽限，不等于无需鉴权；pools 仅池化模型要求 key
     enforced:
       type: boolean
       description: 实际拦截状态
@@ -1091,7 +1091,7 @@ SecurityEnableResponse:
       enum: [ok]
     policy:
       type: [string, "null"]
-      enum: [all, off, null]
+      enum: [all, off, pools, null]
     enforced:
       type: boolean
     key:
@@ -1679,3 +1679,90 @@ SetAutostartResponse:
     reload:
       type: string
       description: "热重载状态（ok / skipped / failed: …）"
+
+# ── 授权设置（P2 槽位5；legacy settings.js 与 settings 岛共同消费） ──────────
+
+ConsolePasswordRequest:
+  type: object
+  required: [new_password]
+  properties:
+    new_password:
+      type: string
+      format: password
+      description: 12–1024 UTF-8 字节（前端以 TextEncoder 字节数同度量校验）
+
+ConsolePasswordResponse:
+  type: object
+  required: [status, provisioned]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    provisioned:
+      type: boolean
+      description: 本次请求是否顺带初始化了密钥库（首次启用路径）
+
+KeysLoginRequest:
+  type: object
+  required: [password]
+  properties:
+    password:
+      type: string
+      format: password
+
+KeysLoginResponse:
+  type: object
+  required: [csrf, expires_in]
+  properties:
+    csrf:
+      type: string
+      description: 改密第二跳以 X-CSRF-Token 头回传
+    expires_in:
+      type: integer
+      description: 会话有效期（秒）；当前实现 900
+
+KeysPasswordRequest:
+  type: object
+  required: [current_password, new_password]
+  properties:
+    current_password:
+      type: string
+      format: password
+    new_password:
+      type: string
+      format: password
+      description: 12–1024 UTF-8 字节
+
+KeysPasswordResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+
+CacheToggleResponse:
+  type: object
+  required: [cache_enabled]
+  properties:
+    cache_enabled:
+      type: boolean
+      description: 切换后的新状态
+
+AutoSwitchToggleResponse:
+  type: object
+  required: [auto_switch, source, env_locked]
+  properties:
+    auto_switch:
+      type: boolean
+      description: 切换后的新状态
+    source:
+      type: string
+      enum: [env, file, default]
+      description: 启动时 auto_switch 的取值来源
+    env_locked:
+      type: boolean
+      description: 显式 EDGE_AUTO_SWITCH 环境变量存在（UI 写入只作用于当前进程）
+    hint:
+      type: [string, "null"]
+      description: env 锁定时的提示语（非锁定为 null）

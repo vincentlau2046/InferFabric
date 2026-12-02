@@ -22,10 +22,10 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (tmp_path / "base.html").write_text(
         "<html><head></head><body>"
         "<!-- FRAGMENT:status --><!-- FRAGMENT:anomaly --><!-- FRAGMENT:security -->"
-        "<!-- FRAGMENT:connect --><!-- FRAGMENT:packs -->"
+        "<!-- FRAGMENT:connect --><!-- FRAGMENT:packs --><!-- FRAGMENT:settings -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
-        "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}"
+        "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -47,6 +47,9 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (frags / "wizard.html").write_text(
         "<div id='tab-deploy-wizard'>LEGACY-WIZ</div>",
         encoding="utf-8")
+    (frags / "settings.html").write_text(
+        "<section id='tab-settings' data-sub='sys'>LEGACY-SET</section>",
+        encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
     (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
@@ -56,6 +59,7 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (js / "packs.js").write_text("window.LEGACY_PACKS=1;", encoding="utf-8")
     (js / "deploy.js").write_text("window.LEGACY_DEPLOY=1;", encoding="utf-8")
     (js / "wizard.js").write_text("window.LEGACY_WIZARD=1;", encoding="utf-8")
+    (js / "settings.js").write_text("window.LEGACY_SETTINGS=1;", encoding="utf-8")
     return tmp_path
 
 
@@ -281,6 +285,41 @@ def test_packs_legacy_fallback_keeps_wizard_deploy_js(tmp_path, monkeypatch):
     assert "LEGACY-WIZ" in html
     assert "window.LEGACY_DEPLOY=1;" in html
     assert "window.LEGACY_WIZARD=1;" in html
+
+
+def test_multi_island_five_islands_swap(tmp_path, monkeypatch):
+    """P2 槽位5：settings（系统子页 data-sub=sys）加入注册表——五岛各自装配，
+    settings 岛换装后其 legacy settings.js（渲染 setBody/pwBody 的死代码）
+    一并抑制，未入库页照旧 legacy。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    for name in ("security", "anomaly", "connect", "packs", "settings"):
+        (islands / f"{name}.js").write_text(f"console.log('{name.upper()}');",
+                                            encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-settings"' in html
+    assert '<script type="module" src="/dist/islands/settings.js"></script>' in html
+    assert 'id="tab-settings"' in html
+    assert 'data-sub="sys"' in html
+    assert "LEGACY-SET" not in html
+    assert "window.LEGACY_SETTINGS=1;" not in html
+    # 前四岛不受影响，未入库页照旧
+    assert '<div id="af-island-packs"' in html
+    assert "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
+
+
+def test_settings_legacy_fallback_keeps_settings_js(tmp_path, monkeypatch):
+    """settings bundle 缺失 → 逐岛回退 legacy：设置页四卡 + settings.js 原样
+    （密码/一次性 key 流不因岛迁移缺席而受损）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-settings"' not in html
+    assert "LEGACY-SET" in html
+    assert "window.LEGACY_SETTINGS=1;" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──
