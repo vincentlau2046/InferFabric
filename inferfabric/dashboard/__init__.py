@@ -18,11 +18,13 @@ _cached_html: str | None = None
 # Dashboard UX v3 六区 fragment 装配顺序（A2，2026-11-27）：
 # - 前六项 = 六区壳，被 base.html 直接引用；其后为嵌套子 fragment。
 # - 替换顺序契约：父级先于子级（config → cloud/security/connect/packs/settings；
-#   packs → wizard；requests → anomaly），嵌套占位符随父级落入 base 后按序替换。
+#   packs → wizard；requests → requests-main/anomaly），嵌套占位符随父级落入
+#   base 后按序替换。requests-main 在 index 6（六区壳边界之后）——六区壳
+#   （前 6 项）的缺失降级语义（div.tab-content）不受插位影响。
 # - 缺失文件 graceful 降级（warning + 占位提示），不残留占位符。
 FRAGMENTS = ["status", "requests", "usage", "routing", "models", "config",
-             "anomaly", "cloud", "security", "settings", "connect",
-             "packs", "wizard"]
+             "requests-main", "anomaly", "cloud", "security", "settings",
+             "connect", "packs", "wizard"]
 
 # Dashboard v2 JS 模块加载顺序（缺失文件 graceful 跳过 + warning）。
 # 后续任务逐步填充 charts/overview/inference/deploy/cloud；monitor/anomaly 已存在。
@@ -101,25 +103,37 @@ ISLANDS: dict[str, dict] = {
     # 只保留 data-claim 属性 + 事件订阅，跨 DOM 换装仍可达）。bundle 缺失
     # 回退 legacy 原样（§5.3）。
     "usage": {"js_suppressed": ["usage"]},
+    # P2 槽位7：requests-main（请求工作台主子页）——嵌套 sub 岛（tab-requests
+    # 壳内 section[data-sub=main] 换装，槽位1 anomaly 同款嵌套配方；fragment
+    # 拆分为 requests.html 壳 + requests-main.html 主子页）。bundle="requests"：
+    # 岛资源复用 requests 命名（dist/islands/requests.*），mount id 随岛名独立
+    # （af-island-requests-main）。五路筛选/分页/列选择/Live/行展开随岛退场，
+    # legacy requests.js 抑制；switches 子页留 legacy 不入岛。bundle 缺失回退
+    # legacy 原样（§5.3）。
+    "requests-main": {"sub": "main", "bundle": "requests",
+                      "js_suppressed": ["requests"]},
 }
 
 
 def _island_snippet(name: str, meta: dict) -> str | None:
     """岛挂载片段：<section 壳> + <link css?> + <div 挂载点> + <script module>。
 
-    bundle（dist/islands/<name>.js）缺失 → None（调用方回退 legacy fragment）；
+    bundle（dist/islands/<bundle>.js）缺失 → None（调用方回退 legacy fragment）；
     css 可选（无独立样式时省略 link）。壳元素属性随 meta，保证 router.js 的
-    tab 寻址与子页语义与 legacy 完全一致。
+    tab 寻址与子页语义与 legacy 完全一致。meta.bundle = 资源名 override
+    （P2 槽位7 requests-main：多岛复用同一打包名 dist/islands/requests.*，
+    mount id 仍随岛名 af-island-<name> 独立）。
     """
-    js_path = _DASHBOARD_DIR / "dist" / "islands" / f"{name}.js"
+    bundle = meta.get("bundle", name)
+    js_path = _DASHBOARD_DIR / "dist" / "islands" / f"{bundle}.js"
     try:
         js_path.read_text(encoding="utf-8")
     except OSError:
         return None
     css_line = ""
     try:
-        (_DASHBOARD_DIR / "dist" / "islands" / f"{name}.css").read_text(encoding="utf-8")
-        css_line = f'  <link rel="stylesheet" href="/dist/islands/{name}.css">\n'
+        (_DASHBOARD_DIR / "dist" / "islands" / f"{bundle}.css").read_text(encoding="utf-8")
+        css_line = f'  <link rel="stylesheet" href="/dist/islands/{bundle}.css">\n'
     except OSError:
         pass
     sub = meta.get("sub")
@@ -130,7 +144,7 @@ def _island_snippet(name: str, meta: dict) -> str | None:
     return (f'<section class="{root_cls}"{sub_attr} id="tab-{name}">\n'
             f'{css_line}'
             f'  <div id="af-island-{name}" class="af-island"></div>\n'
-            f'  <script type="module" src="/dist/islands/{name}.js"></script>\n'
+            f'  <script type="module" src="/dist/islands/{bundle}.js"></script>\n'
             f'</section>')
 
 

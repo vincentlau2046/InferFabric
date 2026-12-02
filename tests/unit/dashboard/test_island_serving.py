@@ -21,13 +21,13 @@ from inferfabric.dashboard import read_island_asset
 def _make_legacy_dir(tmp_path: Path) -> Path:
     (tmp_path / "base.html").write_text(
         "<html><head></head><body>"
-        "<!-- FRAGMENT:status --><!-- FRAGMENT:anomaly --><!-- FRAGMENT:security -->"
-        "<!-- FRAGMENT:connect --><!-- FRAGMENT:packs --><!-- FRAGMENT:settings -->"
-        "<!-- FRAGMENT:usage -->"
+        "<!-- FRAGMENT:status --><!-- FRAGMENT:requests --><!-- FRAGMENT:anomaly -->"
+        "<!-- FRAGMENT:security --><!-- FRAGMENT:connect --><!-- FRAGMENT:packs -->"
+        "<!-- FRAGMENT:settings --><!-- FRAGMENT:usage -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
         "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
-        "USE:{<!-- JS:usage -->}"
+        "USE:{<!-- JS:usage -->}REQJ:{<!-- JS:requests -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -55,6 +55,16 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (frags / "usage.html").write_text(
         "<div class='tab-content' id='tab-usage'>LEGACY-USAGE</div>",
         encoding="utf-8")
+    # P2 槽位7：requests 壳（子导航 + switches 子页）内嵌 requests-main 占位符
+    # ——父级先落位、子级后换装的嵌套契约（packs → wizard 同款）。
+    (frags / "requests.html").write_text(
+        "<div id='tab-requests'>LEGACY-REQS-SUBNAV"
+        "<!-- FRAGMENT:requests-main -->"
+        "<section id='tab-req-switches'>LEGACY-SWITCHES</section></div>",
+        encoding="utf-8")
+    (frags / "requests-main.html").write_text(
+        "<section class='view-sub' data-sub='main'>LEGACY-REQS-MAIN</section>",
+        encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
     (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
@@ -66,6 +76,8 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (js / "wizard.js").write_text("window.LEGACY_WIZARD=1;", encoding="utf-8")
     (js / "settings.js").write_text("window.LEGACY_SETTINGS=1;", encoding="utf-8")
     (js / "usage.js").write_text("window.LEGACY_USAGE=1;", encoding="utf-8")
+    (js / "requests.js").write_text(
+        "window.LEGACY_REQUESTS=1;var CORRELATION_WINDOW_S=300;", encoding="utf-8")
     return tmp_path
 
 
@@ -380,6 +392,45 @@ def test_multi_island_six_islands_swap(tmp_path, monkeypatch):
     assert 'data-sub="sys"' in html
     assert "legacy-status" in html
     assert "window.LEGACY_STORE=1;" in html
+
+
+def test_requests_main_island_swap_bundle_override(tmp_path, monkeypatch):
+    """P2 槽位7：requests-main 嵌套 sub 岛——fragment 拆分后父级（requests 壳）
+    先落位、子级占位符换岛挂载片段；bundle 复用 requests 资源名（meta.bundle
+    override，script/css 走 /dist/islands/requests.*），mount id 随岛名独立
+    （af-island-requests-main）；legacy requests.js 抑制；switches 子页照旧。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "requests.js").write_text("console.log('REQUESTS-ISLAND');",
+                                         encoding="utf-8")
+    (islands / "requests.css").write_text(".af-req__toolbar{}", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    # 父壳 + 子导航 + switches 子页保留
+    assert "LEGACY-REQS-SUBNAV" in html
+    assert "LEGACY-SWITCHES" in html
+    # 岛挂载片段：嵌套 section-island（view-sub + data-sub=main）+ bundle 复用
+    assert '<section class="view-sub" data-sub="main" id="tab-requests-main">' in html
+    assert '<div id="af-island-requests-main" class="af-island"></div>' in html
+    assert '<link rel="stylesheet" href="/dist/islands/requests.css">' in html
+    assert '<script type="module" src="/dist/islands/requests.js"></script>' in html
+    # legacy 主子页内容与 requests.js 内联退场（js_suppressed=["requests"]）
+    assert "LEGACY-REQS-MAIN" not in html
+    assert "window.LEGACY_REQUESTS=1;" not in html
+    # 邻页照旧
+    assert "legacy-status" in html
+
+
+def test_requests_main_bundle_missing_falls_back(tmp_path, monkeypatch):
+    """requests bundle 缺失 → 逐岛回退 legacy：主子页 + requests.js 原样内联
+    （工作台五路筛选/Live/列选择不因岛迁移缺席而受损）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-requests-main"' not in html
+    assert "LEGACY-REQS-MAIN" in html
+    assert "window.LEGACY_REQUESTS=1;" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──

@@ -11,7 +11,9 @@ import re
 
 import inferfabric.dashboard as dash
 
-FRAG = Path(dash.__file__).parent / "fragments" / "requests.html"
+# P2 槽位7：工作台主体拆分至 requests-main.html（requests.html 只留壳 +
+# 子导航 + switches 子页 + 嵌套占位符）——布局契约随迁，markup 零改动。
+FRAG = Path(dash.__file__).parent / "fragments" / "requests-main.html"
 CSS = Path(dash.__file__).parent / "fragments" / "style.css"
 
 # requests.js 按 id 绑定的完整控件集（迁移不得改名/丢失）
