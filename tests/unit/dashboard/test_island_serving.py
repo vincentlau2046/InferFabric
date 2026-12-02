@@ -25,6 +25,7 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "<!-- FRAGMENT:connect --><!-- FRAGMENT:packs -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
+        "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -40,7 +41,11 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "<section id='tab-connect' data-sub='connect'>LEGACY-CONN</section>",
         encoding="utf-8")
     (frags / "packs.html").write_text(
-        "<section id='tab-packs' data-sub='packs'>LEGACY-PACKS</section>",
+        "<section id='tab-packs' data-sub='packs'>LEGACY-PACKS"
+        "<!-- FRAGMENT:wizard --></section>",
+        encoding="utf-8")
+    (frags / "wizard.html").write_text(
+        "<div id='tab-deploy-wizard'>LEGACY-WIZ</div>",
         encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
@@ -49,6 +54,8 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (js / "security.js").write_text("window.LEGACY_SECURITY=1;", encoding="utf-8")
     (js / "connect.js").write_text("window.LEGACY_CONNECT=1;", encoding="utf-8")
     (js / "packs.js").write_text("window.LEGACY_PACKS=1;", encoding="utf-8")
+    (js / "deploy.js").write_text("window.LEGACY_DEPLOY=1;", encoding="utf-8")
+    (js / "wizard.js").write_text("window.LEGACY_WIZARD=1;", encoding="utf-8")
     return tmp_path
 
 
@@ -244,6 +251,36 @@ def test_multi_island_four_islands_swap(tmp_path, monkeypatch):
     assert '<div id="af-island-connect"' in html
     assert "legacy-status" in html
     assert "window.LEGACY_STORE=1;" in html
+
+
+def test_packs_island_suppresses_nested_wizard_deploy_js(tmp_path, monkeypatch):
+    """P2 槽位4：packs fragment 内嵌 deploy 表单区 + wizard 占位符——packs 岛
+    整体换装后两者 DOM 已退场，legacy deploy.js/wizard.js（死代码监听器）
+    一并抑制；岛内由 packs bundle 的 WizardPanel/DeployPanel 接管。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "packs.js").write_text("console.log('PACKS');", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-packs"' in html
+    assert "LEGACY-PACKS" not in html          # fragment 整体换装
+    assert "LEGACY-WIZ" not in html            # 嵌套 wizard 占位符随父级退场
+    assert "window.LEGACY_DEPLOY=1;" not in html   # 死代码 JS 抑制
+    assert "window.LEGACY_WIZARD=1;" not in html
+
+
+def test_packs_legacy_fallback_keeps_wizard_deploy_js(tmp_path, monkeypatch):
+    """packs bundle 缺失 → 逐岛回退 legacy：嵌套 wizard 片段与 deploy/wizard
+    JS 必须原样回来（strangler「旧页随时可用」；抑制只随岛换装生效）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-packs"' not in html
+    assert "LEGACY-PACKS" in html
+    assert "LEGACY-WIZ" in html
+    assert "window.LEGACY_DEPLOY=1;" in html
+    assert "window.LEGACY_WIZARD=1;" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──

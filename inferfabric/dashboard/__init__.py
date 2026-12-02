@@ -84,7 +84,11 @@ ISLANDS: dict[str, dict] = {
     "security": {"sub": "auth"},
     "anomaly": {"sub": "anomalies"},
     "connect": {"sub": "connect"},
-    "packs": {"sub": "packs"},
+    # P2 槽位4：packs fragment 内嵌 deploy 表单区 + wizard 占位符——岛整体
+    # 换装后两者 DOM 随父级退场，legacy deploy.js/wizard.js 不再内联（死代码
+    # 监听器）；岛内由 packs bundle 的 WizardPanel/DeployPanel 接管。
+    # bundle 缺失回退 legacy 时抑制不生效（旧页随时可用，§5.3）。
+    "packs": {"sub": "packs", "js_suppressed": ["deploy", "wizard"]},
 }
 
 
@@ -159,6 +163,7 @@ def get_html() -> str:
         # index.html 在 → 不走到这里）；岛模式只看自己的开关 + bundle 存在性。
         islands_on = os.environ.get("IFF_DASHBOARD_ISLANDS") == "1"
         island_swapped: set[str] = set()
+        suppressed_js: set[str] = set()
         # 替换 fragment 占位符（六区壳 + 嵌套子 fragment，按 FRAGMENTS 顺序）
         for frag_index, frag_name in enumerate(FRAGMENTS):
             if islands_on and frag_name in ISLANDS:
@@ -166,6 +171,8 @@ def get_html() -> str:
                 if snippet is not None:
                     base = base.replace(f"<!-- FRAGMENT:{frag_name} -->", snippet)
                     island_swapped.add(frag_name)
+                    # 岛接管页的内嵌 legacy JS 一并退场（packs→deploy/wizard）
+                    suppressed_js.update(ISLANDS[frag_name].get("js_suppressed", []))
                     continue
             frag_path = _DASHBOARD_DIR / "fragments" / f"{frag_name}.html"
             try:
@@ -195,8 +202,9 @@ def get_html() -> str:
         # 替换 JS 占位符（缺失文件 graceful 降级：清空占位符 + warning，不残留标记）
         for js_name in JS_MODULES:
             placeholder = f"<!-- JS:{js_name} -->"
-            if js_name in island_swapped:
-                # 岛接管的页：legacy JS 不内联（React 岛经外链 module script 接管）
+            if js_name in island_swapped or js_name in suppressed_js:
+                # 岛接管的页：legacy JS 不内联（React 岛经外链 module script 接管）；
+                # 被岛吞并的内嵌模块（js_suppressed）同样退场
                 base = base.replace(placeholder, "")
                 continue
             js_path = _DASHBOARD_DIR / "js" / f"{js_name}.js"

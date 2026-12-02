@@ -1584,6 +1584,204 @@ paths:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
 
   # ═══════════════════════════════════════════════════════════════
+  # 部署向导（/admin/deploy/*，legacy wizard.js 与 AtlasFabric packs 岛
+  # WizardPanel 共同消费）。/deploy 与 /pull（旧版部署表单）契约在
+  # Control 段——错误经 HTTP 200 {status:"error"} 返回，消费方必须判 status。
+  # ═══════════════════════════════════════════════════════════════
+
+  /admin/deploy/options:
+    get:
+      tags: [Dashboard]
+      summary: 向导首屏选项（能力×引擎×平台收窄；Python 侧收窄不可绕过）
+      description: |
+        darwin → llama_cpp；nvidia-smi -L 探测到 GPU → vllm/sglang/
+        llama_cpp；探测失败按无 NVIDIA 收窄（绝不出 vllm 选项）。引擎
+        available 仅探测不安装（未装引擎去能力包安装）。deployment_modes
+        为引擎→部署方式全集（local-dir 本版本未接线，前端禁用并明示）。
+      operationId: getDeployOptions
+      responses:
+        "200":
+          description: 收窄后的选项
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployOptionsResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+
+  /admin/deploy/search:
+    get:
+      tags: [Dashboard]
+      summary: ModelScope 搜索代理（归一化 + 错误归一）
+      description: |
+        q 必填（≤200 字符，拒 ..）；page ∈ [1,100]。单行 schema 垃圾
+        跳过、整页不崩；invalid_request → 400，search_failed（网络/
+        超时/上游响应畸形）→ 502。capability_guess 仅 UI 提示。
+      operationId: searchDeployModels
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, default: 1, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: 归一化结果（models + total）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeploySearchResponse
+        "400":
+          description: invalid_request（q/page 本地参数非法）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "502":
+          description: search_failed（网络/超时/上游响应畸形）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+
+  /admin/deploy/download:
+    post:
+      tags: [Dashboard]
+      summary: 启动 ModelScope GGUF 下载（校验 → files 清单 → daemon 落盘）
+      description: |
+        {model_id, path?}。repo 有多个量化变体且未指定 path → 400
+        code=select_file + choices（前端渲染变体 picker）；split 分片
+        必须成族完整（半套拒绝）；落盘 <ws>/models/org__name/。下载
+        进度经 /admin/deploy/download/status 轮询，切页不中断下载。
+      operationId: startDeployDownload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/DeployDownloadRequest
+      responses:
+        "200":
+          description: 已受理（download_id + files 清单 + total_bytes）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployDownloadResponse
+        "400":
+          description: 校验失败（select_file 变体选择 / model_id 非法 / 无 .gguf / staging 冲突）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "502":
+          description: listing_failed（files API 网络失败）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+
+  /admin/deploy/download/status:
+    get:
+      tags: [Dashboard]
+      summary: 下载进度轮询（?download_id=）
+      description: |
+        stage ∈ {listing, downloading, done, error}；error 带原因。
+        消费方 2s 轮询、切出即停（下载继续，本页不再跟踪）。
+        未知 download_id → 404。
+      operationId: getDeployDownloadStatus
+      parameters:
+        - name: download_id
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: 下载状态
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployDownloadStatusResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "404":
+          description: 未知 download_id
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+
+  /admin/models/set-autostart:
+    post:
+      tags: [Dashboard]
+      summary: 改 models.d YAML autostart 字段 + 热重载
+      description: |
+        {name, enabled}（enabled 严格 bool，缺 key/字符串一律 400）。
+        行级编辑保持 YAML 可读；原子写（tmp 0600 + 写前验证 +
+        os.replace，失败原文件分毫未动）；响应带热重载状态
+        reload ∈ {ok, skipped, failed: …}。
+      operationId: setModelAutostart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/SetAutostartRequest
+      responses:
+        "200":
+          description: 已写入 + 热重载状态
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/SetAutostartResponse
+        "400":
+          description: name 缺失或 enabled 非 bool
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "404":
+          description: 未知模型或 YAML 缺失
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+        "500":
+          description: YAML 写前验证失败或写盘失败（原文件未被破坏）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/DeployWizardError
+
+  # ═══════════════════════════════════════════════════════════════
   # 异常事件（R9 环缓冲；legacy anomaly.js 与 AtlasFabric anomaly 岛共同消费）
   # ═══════════════════════════════════════════════════════════════
 
