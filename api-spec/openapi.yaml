@@ -1142,6 +1142,47 @@ paths:
                 type: object
 
   # ═══════════════════════════════════════════════════════════════
+  # 异常事件（R9 环缓冲；legacy anomaly.js 与 AtlasFabric anomaly 岛共同消费）
+  # ═══════════════════════════════════════════════════════════════
+
+  /api/anomalies:
+    get:
+      tags: [Monitoring]
+      summary: 异常事件查询（结构化环缓冲）
+      description: |
+        返回结构化异常事件（时间倒序）。category/severity 为服务端过滤；
+        客户端全文搜索不做在本端点（消费方自行过滤）。
+      operationId: getAnomalies
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: { type: number, default: 0 }
+          description: 只返回 ts > since 的事件（epoch 秒）
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 100, minimum: 1, maximum: 500 }
+          description: 返回条数上限（服务端封顶 500）
+        - name: category
+          in: query
+          required: false
+          schema: { type: string, enum: [routing, model, auth, config, cloud] }
+        - name: severity
+          in: query
+          required: false
+          schema: { type: string, enum: [info, warning, error, critical] }
+      responses:
+        "200":
+          description: 事件列表 + 计数
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/AnomaliesResponse
+        "500":
+          $ref: '#/components/responses/ServerError'
+
+  # ═══════════════════════════════════════════════════════════════
   # App 设置页鉴权开关（/admin/security/*，legacy security.js 与
   # AtlasFabric security island 共同消费；契约以本文件为单一源）
   # ═══════════════════════════════════════════════════════════════

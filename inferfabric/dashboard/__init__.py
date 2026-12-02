@@ -78,8 +78,12 @@ def _dist_html() -> str | None:
 # island 模式 = legacy 页 + 岛 script 标签（非整页 dist 模式）：base.html 壳与
 # router.js 哈希契约原样保留（K4），仅把指定 fragment 的内容换成「挂载点 +
 # 外链岛 bundle」。逐岛回退：bundle 缺失 → legacy 原样（strangler §5.3）。
-# meta.sub = 岛 section 的 data-sub（router 子页契约；security 是 config/auth 子页）。
-ISLANDS: dict[str, dict] = {"security": {"sub": "auth"}}
+# meta.sub = 岛 section 的 data-sub（router 子页契约；security 是 config/auth 子页，
+# anomaly 是 requests/anomalies 子页——P2 槽位1）。
+ISLANDS: dict[str, dict] = {
+    "security": {"sub": "auth"},
+    "anomaly": {"sub": "anomalies"},
+}
 
 
 def _island_snippet(name: str, meta: dict) -> str | None:
