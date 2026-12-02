@@ -1179,6 +1179,18 @@ paths:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "409":
+          description: inspect 读到损坏/不完整的备份记录（conflict）——需人工处理后重试
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
+        "500":
+          description: inspect 内部错误（io_error）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConnectErrorResponse
 
   /admin/connect/apply:
     post:
