@@ -640,7 +640,9 @@ python3 -m inferfabric.proxy.handler --async
 | `EDGE_HEALTH_CHECK` | `60` | Health check interval (seconds) |
 | `EDGE_ASYNC_WORKERS` | `32` | Async mode executor threads (PR-19) |
 | `IFF_CACHE_ENABLED` | (YAML) | Override cache enabled (via env) |
-| `IFF_DATA_DIR` | `~/.inferfabric` | Data directory (state.db, logs, secrets, cloud_provider.yaml) |
+| `IFF_STATE_DIR` | `~/.inferfabric` | Data directory (state.db, logs, secrets, cloud_provider.yaml)；解析序 `IFF_STATE_DIR` > `MACFABRIC_STATE_DIR`(旧名) > `~/.inferfabric` |
+| `IFF_DASHBOARD_DIST` | (关) | **AtlasFabric dist 优先伺服开关**（P0 接缝，缺省关）：置 `1` 且 `inferfabric/dashboard/dist/index.html` 存在时，`/` 整页伺服 AtlasFabric 构建产物（单文件，token 注入契约不变），否则走 fragments 装配（legacy 控制台）。dist 经 atlasfabric 仓 `scripts/dist-sync.sh` 入库，随下次网关重启生效；strangler「旧页随时可用」——P1 真页就绪前生产保持缺省关 |
+| `IFF_OPERATIONAL_CONFIRM` | (关) | Unlocks operational tests (real GPU) |
 | `NOTIFY_SOCKET` | — | systemd sd_notify socket path |
 | `CLOUD_PROVIDER_KEY_*` | — | Per-provider API key env vars (auto-detected) |
 
