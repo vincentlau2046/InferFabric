@@ -13,4 +13,5 @@
 - **P0 全部完成（2026-12-02）**。下一阶段 P1：F1–F5 共享层骨架 + security 页试点（接缝首例，§5.1#4）；
 - 未尽事项（按 spec 边界，不阻塞）：NPM_TOKEN secret 与 actions SHA pin 的 repo settings 开关 P3 前落；
   size-limit 门禁 P1 起引入；生产 8999 未重启、9200 终局切换另议（§5.3 D12）；
+- 2026-12-02 补记：**v7.12.48 已部署 Mac 生产**（tag v7.12.48 → PR #148 → kickstart → 金丝雀 PASS；8999 验证 legacy 控制台完好、dist 骨架未接管——IFF_DASHBOARD_DIST 缺省关 #147）；vince-pc 待训练窗口后同流程重启；dist 上线条件 = P1 真页就绪后置 `IFF_DASHBOARD_DIST=1` 重启。
 - vince-pc 端待同步：atlasfabric 仓 fetch 对齐 main + tag（下次收开工交接）。
