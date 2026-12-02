@@ -1055,8 +1055,8 @@ SecurityStatusResponse:
       description: 密钥存储可用（SecurityAuth 就位）
     policy:
       type: [string, "null"]
-      enum: [all, off, null]
-      description: 新请求策略；off 是迁移宽限，不等于无需鉴权
+      enum: [all, off, pools, null]
+      description: 新请求策略；off 是迁移宽限，不等于无需鉴权；pools 仅池化模型要求 key
     enforced:
       type: boolean
       description: 实际拦截状态
@@ -1091,7 +1091,7 @@ SecurityEnableResponse:
       enum: [ok]
     policy:
       type: [string, "null"]
-      enum: [all, off, null]
+      enum: [all, off, pools, null]
     enforced:
       type: boolean
     key:
