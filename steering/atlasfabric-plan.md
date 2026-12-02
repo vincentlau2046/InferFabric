@@ -12,7 +12,7 @@
 | 线 | 载体 | 版本规则 | 发布面 |
 |---|---|---|---|
 | **InferFabric** | 本仓（Python 网关/平台） | 7.12.x，patch-per-round | 部署到双机生产（ff + kickstart + 金丝雀） |
-| **AtlasFabric** | 本仓 `packages/atlasfabric`（前端 workspace 包） | **0.1.x 只升 patch**（家族惯例，实证 atlascode 0.1.140） | npmjs 公网 `@atlaswork/atlasfabric` |
+| **AtlasFabric** | **独立仓 `atlasfabric`（公开，2026-12-02 用户裁决 D8）**：workdir `/Users/Apple/Projects/atlasfabric`，`github.com/vincentlau2046/atlasfabric` | **0.1.x 只升 patch**（家族惯例，实证 atlascode 0.1.140） | npmjs 公网 `@atlaswork/atlasfabric` |
 
 Atlas 系命名实证（npm registry）：`atlascode`（Coding Agent，Ascend NPU + 国产 LLM）、
 `atlasweb`（Atlas 系产品统一 Web 平台）、规划中 atlasoffice 等。**atlasfabric = Atlas 家族的
@@ -29,6 +29,13 @@ AI 推理底座前端产品线**，词根 fabric 直接承接 InferFabric 定位
 **约束变化**（用户 2026-12-02 裁决）：开发维护全程由 agent 承担 → 原「零工具链」约束解除；
 npm 生态依赖可用；npm 发布流程已有 token（`~/.ssh/npmjs-atlas-token.txt`，双端同路径，
 org `atlaswork` = owner，账号 vincentlau2026）。
+
+**立项落地（2026-12-02，D8 = 独立仓，推翻「先包后仓」推荐）**：workdir
+`/Users/Apple/Projects/atlasfabric`，公开仓 `github.com/vincentlau2046/atlasfabric`
+（main 已建，Apache-2.0，README/CLAUDE.md 就位）。**InferFabric 侧联动机制**：
+atlasfabric 打 tag → CI 构建 console dist → 自动开 **dist-sync PR** 进本仓 →
+合入后走既有部署门禁（ff + 金丝雀）。治理：新仓 feature-branch + PR（不强制
+InferFabric 的 sandbox-first），TDD/双机交接清单照用。
 
 ## 2. 用户与场景
 
@@ -101,7 +108,7 @@ org `atlaswork` = owner，账号 vincentlau2026）。
 
 | 阶段 | 内容 | PR 数 | 验收门禁 |
 |---|---|---|---|
-| **P0 脚手架** | workspaces + Vite + React19 + TS + ESLint + Vitest；CI 构建 dist 入库（空壳页面伺服验证）；现有 6 门禁照跑 | 1 | 金丝雀 PASS；dist 空壳 + 旧 UI 并存不冲突；CI 双平台绿 |
+| **P0 脚手架** | 新仓内：npm workspaces（packages/atlasfabric + packages/console）+ Vite + React19 + TS + ESLint + Vitest + CI（构建 dist + 空 dist-sync PR 机制打通）；InferFabric 侧 6 门禁照跑 | 1 | atlasfabric CI 绿；dist-sync PR 机制验证；InferFabric 金丝雀 PASS |
 | **P1 共享层 + 试点** | F1–F5 骨架 + **security 页**（D5）全链路（含其 py vm 测试映射 Vitest） | 2 | security 页双主题/键盘/窄屏门禁过；hash 深链等价 |
 | **P2 页面迁移** | 由小到大：anomaly → packs → connect → settings → usage → monitor/status → requests → models → wizard/deploy → **routing(model-pools 最后)**；每页 1 PR | 10 | 每页对应门禁语义迁移并绿；功能契约逐条核对 |
 | **P3 抽包发布** | 组件沉淀入 atlasfabric 包；README/CHANGELOG；`npm publish --dry-run` → tag → CI publish **0.1.0** | 1–2 | npmjs 可装；provenance；包内容白名单干净 |
@@ -134,9 +141,9 @@ token 双端就绪｜家族命名对齐｜与 atlasweb 不并入、单向依赖�
 | D2 | 构建产物 | CI 构建 dist 入库，生产零 Node |
 | D4 | 样式 | 保留现有 CSS token 体系，不上 Tailwind |
 | D5 | 试点页 | security（260 行最小） |
-| D6 | 排期 | P0 先行（与挂账项无冲突） |
+| D6 | 排期 | P0 先行（与挂账项无冲突）——立项已完成，待技术栈 D 项批后即开 |
 | D7 | 发布机制 | 轻量手动：PR bump 0.1.x + CHANGELOG → 合入 → tag → CI publish（不上 changesets） |
-| D8 | 立项形态 | 先包后仓：InferFabric 内 workspace，被第二个项目消费时再抽独立仓 |
+| ~~D8~~ | ~~立项形态~~ | **已裁决（2026-12-02）：独立仓** `atlasfabric`（公开），推翻「先包后仓」推荐；联动 = dist-sync PR |
 
 ## 8. 治理对齐
 
