@@ -20,8 +20,17 @@ REQUEST_SUBS = ["main", "switches", "anomalies"]
 def test_registered_fragments_exist_and_referenced_exactly_once():
     frags = getattr(dash, "FRAGMENTS", None)
     assert frags, "dashboard.__init__ 必须暴露显式 FRAGMENTS 列表"
-    # 装配顺序契约：六区壳先于其子 fragment（嵌套替换按序生效）
-    assert frags[:6] == SIX_VIEWS, "前六项必须是六区壳"
+    # 装配顺序契约：六区壳全部注册，且父 fragment 先于其子（嵌套替换按序生效）。
+    # 子 fragment（status-main/models-main/requests-main 等拆分产物）可夹在
+    # 六区壳之间（槽位9 起 FRAGMENTS 不再是「前六壳 + 子页」两段式）。
+    for name in SIX_VIEWS:
+        assert name in frags, f"六区壳 {name} 必须注册"
+    pos = {n: i for i, n in enumerate(frags)}
+    for child, parent in (("status-main", "status"),
+                          ("requests-main", "requests"),
+                          ("models-main", "models"), ("wizard", "packs")):
+        if child in frags:
+            assert pos[child] > pos[parent], f"{child} 必须晚于父级 {parent} 装配"
     src = {"base": BASE.read_text(encoding="utf-8")}
     for name in frags:
         p = DASH_DIR / "fragments" / f"{name}.html"
@@ -30,8 +39,8 @@ def test_registered_fragments_exist_and_referenced_exactly_once():
     # base 只引用六区壳，且每壳恰好一次
     for name in SIX_VIEWS:
         assert src["base"].count(f"<!-- FRAGMENT:{name} -->") == 1, name
-    # 其余 fragment（配置五子页 / 异常 / 向导）必须在某个已注册父级被唯一引用
-    for name in frags[6:]:
+    # 其余 fragment（拆分区/配置五子页 / 异常 / 向导）必须在某个已注册父级被唯一引用
+    for name in (n for n in frags if n not in SIX_VIEWS):
         parents = [k for k, v in src.items()
                    if k != name and v.count(f"<!-- FRAGMENT:{name} -->") > 0]
         assert len(parents) == 1, f"{name} 必须且只能被一个已注册 fragment 引用: {parents}"
@@ -92,7 +101,7 @@ def test_legacy_delegation_roots_preserved():
     assert 'id="telemetryRail"' in html
 
 def test_status_task_order_and_maintenance_disclosure():
-    html = (DASH_DIR / 'fragments' / 'status.html').read_text(encoding='utf-8')
+    html = (DASH_DIR / 'fragments' / 'status-main.html').read_text(encoding='utf-8')
     ids = ['ovActiveCard', 'ovTelemetry', 'ovSituation', 'ovAnomTop', 'sysOpsCard']
     positions = [html.index(f'id="{id_}"') for id_ in ids]
     assert positions == sorted(positions)
@@ -113,21 +122,33 @@ def test_connect_examples_have_copy_targets_not_credentials():
 
 
 def test_missing_nested_fragment_fallback_is_visible_view_sub():
-    """嵌套 fragment（config 五子页/wizard 等）缺失时的占位必须可见。
+    """嵌套 fragment（config 五子页/wizard/拆分区等）缺失时的占位必须可见。
 
     旧降级生成 div.tab-content（嵌套占位符位于父壳内部，view-sub 未置 on
     → display:none，提示永不可见）。新降级 = section.view-sub.on（子页语义
-    对齐 + 强制可见），提示文案不变（⚠ + fragment 名 + 查看日志指引）。"""
-    frag = dash._missing_fragment_html("cloud", 6)
+    对齐 + 强制可见），提示文案不变（⚠ + fragment 名 + 查看日志指引）。
+    槽位9：按名判定（SIX_VIEW_SHELLS 显式名单），拆分子 fragment 插在六区壳
+    之间不再错分类（status-main 缺失 → 可见嵌套占位；config 缺失 → 壳语义
+    div.tab-content 不受插位影响）。"""
+    frag = dash._missing_fragment_html("cloud")
     assert 'class="view-sub on"' in frag, "嵌套降级必须带 .on（可见性）"
     assert 'data-sub="cloud"' in frag, "嵌套降级必须声明子页归属"
     assert 'id="tab-cloud"' in frag
-    assert "加载失败" in frag and "cloud" in frag
+    # 槽位9 拆分子 fragment：缺失 → 同款可见嵌套占位（嵌在 section#tab-overview 内）
+    frag = dash._missing_fragment_html("status-main")
+    assert 'class="view-sub on"' in frag
+    assert 'data-sub="status-main"' in frag
+    # 六区壳成员：缺失 → div.tab-content 壳语义（按名判定，与插位无关）
+    frag = dash._missing_fragment_html("config")
+    assert 'class="tab-content"' in frag
+    assert 'view-sub' not in frag
+    assert 'id="tab-config"' in frag
+    assert "加载失败" in frag
 
 
 def test_missing_shell_fragment_fallback_is_tab_content():
-    """六区壳缺失降级保持 div.tab-content（壳语义不变）。"""
-    frag = dash._missing_fragment_html("models", 4)
+    """六区壳缺失降级保持 div.tab-content（壳语义不变，按名判定）。"""
+    frag = dash._missing_fragment_html("models")
     assert 'class="tab-content"' in frag
     assert 'id="tab-models"' in frag
     assert "加载失败" in frag

@@ -30,7 +30,8 @@ class TestTerminology:
     """用户所见中文术语；内部值（data-action 等）不动。"""
 
     def test_status_actions_use_chinese_terms(self):
-        html = (DASH / "fragments" / "status.html").read_text(encoding="utf-8")
+        # P2 槽位9 拆分：总览区按钮（含维护四操作）在 status-main.html
+        html = (DASH / "fragments" / "status-main.html").read_text(encoding="utf-8")
         assert ">Reconcile<" not in html, "状态页操作按钮术语应为中文"
         assert "对账" in html
 

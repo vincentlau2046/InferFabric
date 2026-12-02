@@ -317,6 +317,11 @@ ReloadConfigResponse:
     status:
       type: string
       enum: [reloaded]
+    failed:
+      type: array
+      description: "失败域原文清单（reload_all 如实回报，B2）；空缺时无失败域"
+      items:
+        type: string
 
 # ── Cloud Provider ────────────────────────────────────────────
 

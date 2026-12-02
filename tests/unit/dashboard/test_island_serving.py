@@ -28,11 +28,20 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
         "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
         "USE:{<!-- JS:usage -->}REQJ:{<!-- JS:requests -->}INF:{<!-- JS:inference -->}"
+        "OV:{<!-- JS:overview -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
-    (frags / "status.html").write_text("<div id='legacy-status'>ok</div>",
-                                       encoding="utf-8")
+    # P2 槽位9：status 壳（tab-status + section#tab-overview）内嵌 status-main
+    # 占位符——总览区拆出为「裸岛」（tab-status 内常显内联内容，非 visibility
+    # 管理节，snippet 不得带 section 包裹；models-main 同款配方）。
+    (frags / "status.html").write_text(
+        "<div id='tab-status'><section id='tab-overview'>"
+        "<!-- FRAGMENT:status-main --></section></div>",
+        encoding="utf-8")
+    (frags / "status-main.html").write_text(
+        "<div id='ovActiveCard'>LEGACY-STATUS-MAIN</div>",
+        encoding="utf-8")
     (frags / "anomaly.html").write_text(
         "<section id='tab-anomaly' data-sub='anomalies'>LEGACY-ANOM</section>",
         encoding="utf-8")
@@ -92,6 +101,8 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "window.LEGACY_REQUESTS=1;var CORRELATION_WINDOW_S=300;", encoding="utf-8")
     (js / "inference.js").write_text(
         "window.LEGACY_INFERENCE=1;var ENGINE_LABEL={};", encoding="utf-8")
+    (js / "overview.js").write_text(
+        "window.LEGACY_OVERVIEW=1;var tabRenderers={};", encoding="utf-8")
     return tmp_path
 
 
@@ -218,7 +229,7 @@ def test_multi_island_swap(tmp_path, monkeypatch):
     assert "LEGACY-SEC" not in html
     assert "window.LEGACY_SECURITY=1;" not in html
     # 邻页与未入库岛照旧 legacy
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
     assert "window.LEGACY_STORE=1;" in html
 
 
@@ -260,7 +271,7 @@ def test_multi_island_three_islands_swap(tmp_path, monkeypatch):
     # 前两岛不受影响，未入库页照旧
     assert '<div id="af-island-security"' in html
     assert '<div id="af-island-anomaly"' in html
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
     assert "window.LEGACY_STORE=1;" in html
 
 
@@ -285,7 +296,7 @@ def test_multi_island_four_islands_swap(tmp_path, monkeypatch):
     assert '<div id="af-island-security"' in html
     assert '<div id="af-island-anomaly"' in html
     assert '<div id="af-island-connect"' in html
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
     assert "window.LEGACY_STORE=1;" in html
 
 
@@ -339,7 +350,7 @@ def test_multi_island_five_islands_swap(tmp_path, monkeypatch):
     assert "window.LEGACY_SETTINGS=1;" not in html
     # 前四岛不受影响，未入库页照旧
     assert '<div id="af-island-packs"' in html
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
     assert "window.LEGACY_STORE=1;" in html
 
 
@@ -371,7 +382,7 @@ def test_usage_island_view_level_tab_content_shell(tmp_path, monkeypatch):
     assert "LEGACY-USAGE" not in html
     assert "window.LEGACY_USAGE=1;" not in html   # js_suppressed=[usage]
     # 邻页照旧
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
 
 
 def test_usage_legacy_fallback_keeps_usage_js(tmp_path, monkeypatch):
@@ -404,7 +415,7 @@ def test_multi_island_six_islands_swap(tmp_path, monkeypatch):
     # 前五岛不受影响，未入库页照旧
     assert '<div id="af-island-settings"' in html
     assert 'data-sub="sys"' in html
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
     assert "window.LEGACY_STORE=1;" in html
 
 
@@ -433,7 +444,7 @@ def test_requests_main_island_swap_bundle_override(tmp_path, monkeypatch):
     assert "LEGACY-REQS-MAIN" not in html
     assert "window.LEGACY_REQUESTS=1;" not in html
     # 邻页照旧
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
 
 
 def test_requests_main_bundle_missing_falls_back(tmp_path, monkeypatch):
@@ -476,7 +487,7 @@ def test_models_main_island_bare_snippet_bundle_override(tmp_path, monkeypatch):
     assert "LEGACY-CLOUD-GROUP" in html
     assert "LEGACY-DEPLOY-HINT" in html
     # 邻页照旧
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
     assert "window.LEGACY_STORE=1;" in html
 
 
@@ -509,7 +520,68 @@ def test_multi_island_seven_islands_swap(tmp_path, monkeypatch):
     assert "LEGACY-MODELS-MAIN" not in html
     # 前六岛不受影响，未入库页照旧
     assert '<div id="af-island-requests-main"' in html
-    assert "legacy-status" in html
+    assert "LEGACY-STATUS-MAIN" in html
+    assert "window.LEGACY_STORE=1;" in html
+
+
+def test_status_main_island_bare_snippet_bundle_override(tmp_path, monkeypatch):
+    """P2 槽位9：status-main 裸岛——总览区是 tab-status 内 section#tab-overview
+    的常显内联内容（非 data-sub/view-sub 也非 tab-content 可见性管理节），
+    snippet **不带 section 包裹**（models-main 同款配方）；bundle 复用 status
+    资源名，mount id af-island-status-main；legacy overview.js（884 行）抑制；
+    tab-status 壳与 section#tab-overview 保留。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "status.js").write_text("console.log('STATUS-ISLAND');",
+                                       encoding="utf-8")
+    (islands / "status.css").write_text(".af-status-note{}", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    # 裸挂载片段：link + mount div + module script，无 section 包裹
+    assert '<link rel="stylesheet" href="/dist/islands/status.css">' in html
+    assert '<div id="af-island-status-main" class="af-island"></div>' in html
+    assert '<script type="module" src="/dist/islands/status.js"></script>' in html
+    assert 'id="tab-status-main"' not in html
+    # legacy 总览区内容与 overview.js 内联退场（js_suppressed=["overview"]）
+    assert "LEGACY-STATUS-MAIN" not in html
+    assert "window.LEGACY_OVERVIEW=1;" not in html
+    # 壳保留：tab-status + section#tab-overview（裸岛 div 落在其内）
+    assert "id='tab-status'" in html
+    assert "id='tab-overview'" in html
+    assert html.find("id='tab-overview'") < html.find("af-island-status-main")
+
+
+def test_status_main_bundle_missing_falls_back(tmp_path, monkeypatch):
+    """status bundle 缺失 → 逐岛回退 legacy：总览区 + overview.js 原样内联
+    （遥测带/态势卡/系统维护确认流不因岛迁移缺席而受损）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-status-main"' not in html
+    assert "LEGACY-STATUS-MAIN" in html
+    assert "window.LEGACY_OVERVIEW=1;" in html
+
+
+def test_multi_island_nine_islands_swap(tmp_path, monkeypatch):
+    """P2 槽位9：status-main（裸岛，bundle=status）加入注册表——九岛各自装配，
+    各 legacy JS 各自退场，未入库页照旧 legacy。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    for name in ("security", "anomaly", "connect", "packs", "settings", "usage",
+                 "requests", "models", "status"):
+        (islands / f"{name}.js").write_text(f"console.log('{name.upper()}');",
+                                            encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-status-main"' in html
+    assert '<script type="module" src="/dist/islands/status.js"></script>' in html
+    assert "window.LEGACY_OVERVIEW=1;" not in html
+    assert "LEGACY-STATUS-MAIN" not in html
+    # 前八岛不受影响，未入库页照旧
+    assert '<div id="af-island-models-main"' in html
+    assert '<div id="af-island-requests-main"' in html
     assert "window.LEGACY_STORE=1;" in html
 
 
