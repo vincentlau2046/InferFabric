@@ -642,6 +642,7 @@ python3 -m inferfabric.proxy.handler --async
 | `IFF_CACHE_ENABLED` | (YAML) | Override cache enabled (via env) |
 | `IFF_STATE_DIR` | `~/.inferfabric` | Data directory (state.db, logs, secrets, cloud_provider.yaml)；解析序 `IFF_STATE_DIR` > `MACFABRIC_STATE_DIR`(旧名) > `~/.inferfabric` |
 | `IFF_DASHBOARD_DIST` | (关) | **AtlasFabric dist 优先伺服开关**（P0 接缝，缺省关）：置 `1` 且 `inferfabric/dashboard/dist/index.html` 存在时，`/` 整页伺服 AtlasFabric 构建产物（单文件，token 注入契约不变），否则走 fragments 装配（legacy 控制台）。dist 经 atlasfabric 仓 `scripts/dist-sync.sh` 入库，随下次网关重启生效；strangler「旧页随时可用」——P1 真页就绪前生产保持缺省关 |
+| `IFF_DASHBOARD_ISLANDS` | (关) | **AtlasFabric island 接缝开关**（P1b，缺省关）：置 `1` 时 legacy 控制台壳不变，`ISLANDS` 注册表内已入库岛 bundle（`dashboard/dist/islands/<name>.js`，dist-sync 来源）的对应 fragment 换为「挂载点 + 外链 module script」，legacy 该页 JS 不再内联；bundle 缺失逐岛回退 legacy。岛静态资源路由 `GET /dist/islands/<file>`（仅顶层 .js/.css，穿越拒绝）与开关无关常开 |
 | `IFF_OPERATIONAL_CONFIRM` | (关) | Unlocks operational tests (real GPU) |
 | `NOTIFY_SOCKET` | — | systemd sd_notify socket path |
 | `CLOUD_PROVIDER_KEY_*` | — | Per-provider API key env vars (auto-detected) |

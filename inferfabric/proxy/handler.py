@@ -682,6 +682,10 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 if path.startswith("/admin/jobs/"):
                     _admin(_job_route)(self, pm)
                     return
+                # AtlasFabric island 静态资源（P1b 接缝）：GET /dist/islands/<file>
+                if path.startswith("/dist/islands/"):
+                    self._serve_island(path)
+                    return
                 self._send_json({"error": "not found"}, 404)
                 return
             _GET_ROUTES[path](self, pm)
@@ -763,6 +767,21 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
         self.end_headers()
         self._safe_write(body)
+
+    def _serve_island(self, path: str) -> None:
+        """GET /dist/islands/<file> — AtlasFabric island 静态资源（P1b 接缝）。
+
+        数据面（containment/类型判定）在 dashboard.read_island_asset；
+        这里只做发送。命中 200（js→application/javascript, css→text/css），
+        未命中/穿越 → 404。
+        """
+        from inferfabric.dashboard import read_island_asset
+        asset = read_island_asset(path[len("/dist/islands/"):])
+        if asset is None:
+            self._send_json({"error": "not found"}, 404)
+            return
+        body, ctype = asset
+        self._send_text(body, 200, content_type=ctype)
 
     # ─── Chat ─────────────────────────────────────────────────────
 

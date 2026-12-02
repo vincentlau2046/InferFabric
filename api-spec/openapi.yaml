@@ -1141,6 +1141,144 @@ paths:
               schema:
                 type: object
 
+  # ═══════════════════════════════════════════════════════════════
+  # App 设置页鉴权开关（/admin/security/*，legacy security.js 与
+  # AtlasFabric security island 共同消费；契约以本文件为单一源）
+  # ═══════════════════════════════════════════════════════════════
+
+  /admin/security/status:
+    get:
+      tags: [Dashboard]
+      summary: 鉴权状态 + 密钥清单（无明文）
+      description: |
+        三态分立：`active`=密钥存储可用（SecurityAuth）；`policy`=新策略
+        （all/off）；`enforced`=实际拦截。policy off 是迁移宽限，不等于
+        无需鉴权。密钥列表只含有效 key（吊销即硬删）。
+      operationId: getSecurityStatus
+      responses:
+        "200":
+          description: 状态三态 + 有效密钥清单
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/SecurityStatusResponse
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /admin/security/enable:
+    post:
+      tags: [Dashboard]
+      summary: 一键鉴权开关（enforce=true 初始化 + 首个 key）
+      description: |
+        enforce=true：security.db 缺失时按启动同源路径初始化并热替换 auth；
+        policy → all；无任何有效 key 时自动生成首个（明文仅本次响应返回一次）。
+        enforce=false：policy → off（迁移宽限，不删除已建 key）。
+        策略变更后客户端应重读 status，不凭本响应推断实际鉴权。
+      operationId: postSecurityEnable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/SecurityEnableRequest
+      responses:
+        "200":
+          description: 开关结果（可能携带一次性明文 key，响应头 no-store）
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/SecurityEnableResponse
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/ServerError'
+
+  /admin/security/keys:
+    post:
+      tags: [Dashboard]
+      summary: 新建 API key（明文仅本次回显一次）
+      operationId: postSecurityCreateKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/SecurityCreateKeyRequest
+      responses:
+        "200":
+          description: 创建成功（含一次性明文，响应头 no-store）
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/SecurityCreateKeyResponse
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /admin/security/keys/revoke:
+    post:
+      tags: [Dashboard]
+      summary: 撤销指定 key（吊销即硬删）
+      operationId: postSecurityRevokeKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/SecurityRevokeKeyRequest
+      responses:
+        "200":
+          description: 撤销成功
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/SecurityRevokeKeyResponse
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+
+  # ═══════════════════════════════════════════════════════════════
+  # AtlasFabric island 静态资源（P1b 接缝：legacy 壳 + React 岛）
+  # ═══════════════════════════════════════════════════════════════
+
+  /dist/islands/{file}:
+    get:
+      tags: [Dashboard]
+      summary: Island 静态 bundle（js/css）
+      description: |
+        伺服 dashboard/dist/islands/ 内顶层的 .js/.css（dist-sync 入库）。
+        containment：路径穿越/子目录/其它扩展名一律 404。
+      operationId: getIslandAsset
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+          description: 顶层文件名（如 security.js）
+      responses:
+        "200":
+          description: 岛 bundle（application/javascript 或 text/css）
+          content:
+            application/javascript:
+              schema: { type: string }
+            text/css:
+              schema: { type: string }
+        "404":
+          $ref: '#/components/responses/NotFound'
+
 components:
 
   responses:

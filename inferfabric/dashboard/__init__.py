@@ -74,12 +74,71 @@ def _dist_html() -> str | None:
         return None
 
 
+# ── Island 接缝（P1b，atlasfabric-plan v1.1 §5.1 接缝 #1/#2） ──────────────
+# island 模式 = legacy 页 + 岛 script 标签（非整页 dist 模式）：base.html 壳与
+# router.js 哈希契约原样保留（K4），仅把指定 fragment 的内容换成「挂载点 +
+# 外链岛 bundle」。逐岛回退：bundle 缺失 → legacy 原样（strangler §5.3）。
+# meta.sub = 岛 section 的 data-sub（router 子页契约；security 是 config/auth 子页）。
+ISLANDS: dict[str, dict] = {"security": {"sub": "auth"}}
+
+
+def _island_snippet(name: str, meta: dict) -> str | None:
+    """岛挂载片段：<section 壳> + <link css?> + <div 挂载点> + <script module>。
+
+    bundle（dist/islands/<name>.js）缺失 → None（调用方回退 legacy fragment）；
+    css 可选（无独立样式时省略 link）。壳元素属性随 meta，保证 router.js 的
+    tab 寻址与子页语义与 legacy 完全一致。
+    """
+    js_path = _DASHBOARD_DIR / "dist" / "islands" / f"{name}.js"
+    try:
+        js_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    css_line = ""
+    try:
+        (_DASHBOARD_DIR / "dist" / "islands" / f"{name}.css").read_text(encoding="utf-8")
+        css_line = f'  <link rel="stylesheet" href="/dist/islands/{name}.css">\n'
+    except OSError:
+        pass
+    sub = meta.get("sub")
+    sub_attr = f' data-sub="{sub}"' if sub else ""
+    return (f'<section class="view-sub"{sub_attr} id="tab-{name}">\n'
+            f'{css_line}'
+            f'  <div id="af-island-{name}" class="af-island"></div>\n'
+            f'  <script type="module" src="/dist/islands/{name}.js"></script>\n'
+            f'</section>')
+
+
+def read_island_asset(filename: str) -> tuple[str, str] | None:
+    """GET /dist/islands/<file> 的数据面（handler 薄分支调此取内容）。
+
+    containment 契约：只出 islands 目录内**顶层**的 .js/.css；路径分隔符、
+    穿越、其它扩展名、缺失一律 None（调用方 404）。返回 (文本, Content-Type)。
+    """
+    if (not filename or "/" in filename or "\\" in filename
+            or not (filename.endswith(".js") or filename.endswith(".css"))):
+        return None
+    islands_root = (_DASHBOARD_DIR / "dist" / "islands").resolve()
+    path = islands_root / filename
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(islands_root)
+        if not resolved.is_file():
+            return None
+        data = resolved.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    ctype = "application/javascript" if filename.endswith(".js") else "text/css"
+    return data, ctype
+
+
 def get_html() -> str:
     """组装 fragments → 返回完整 HTML。启动时缓存到内存。
 
     dist 优先（P0 接缝）：inferfabric/dashboard/dist/index.html 存在时整页伺服
     AtlasFabric 构建产物（token 注入契约不变——单文件构建恰好一个 </head>）；
-    否则走 fragments 装配（legacy 回退面）。
+    否则走 fragments 装配（legacy 回退面）。装配时若 IFF_DASHBOARD_ISLANDS=1
+    且岛 bundle 在（P1b 接缝），对应 fragment 换岛挂载片段、其 legacy JS 不内联。
     """
     global _cached_html
     if _cached_html is not None:
@@ -90,8 +149,18 @@ def get_html() -> str:
         return _cached_html
     try:
         base = (_DASHBOARD_DIR / "base.html").read_text(encoding="utf-8")
+        # dist 整页优先已由上方 _dist_html() 早退保证（IFF_DASHBOARD_DIST=1 且
+        # index.html 在 → 不走到这里）；岛模式只看自己的开关 + bundle 存在性。
+        islands_on = os.environ.get("IFF_DASHBOARD_ISLANDS") == "1"
+        island_swapped: set[str] = set()
         # 替换 fragment 占位符（六区壳 + 嵌套子 fragment，按 FRAGMENTS 顺序）
         for frag_index, frag_name in enumerate(FRAGMENTS):
+            if islands_on and frag_name in ISLANDS:
+                snippet = _island_snippet(frag_name, ISLANDS[frag_name])
+                if snippet is not None:
+                    base = base.replace(f"<!-- FRAGMENT:{frag_name} -->", snippet)
+                    island_swapped.add(frag_name)
+                    continue
             frag_path = _DASHBOARD_DIR / "fragments" / f"{frag_name}.html"
             try:
                 frag = frag_path.read_text(encoding="utf-8")
@@ -119,6 +188,11 @@ def get_html() -> str:
             base = base.replace("<!-- JS:echarts -->", "")
         # 替换 JS 占位符（缺失文件 graceful 降级：清空占位符 + warning，不残留标记）
         for js_name in JS_MODULES:
+            placeholder = f"<!-- JS:{js_name} -->"
+            if js_name in island_swapped:
+                # 岛接管的页：legacy JS 不内联（React 岛经外链 module script 接管）
+                base = base.replace(placeholder, "")
+                continue
             js_path = _DASHBOARD_DIR / "js" / f"{js_name}.js"
             placeholder = f"<!-- JS:{js_name} -->"
             try:

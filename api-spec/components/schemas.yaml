@@ -1031,3 +1031,109 @@ DeviceSnapshot:
       additionalProperties:
         type: string
       description: Field -> probe name for fields that have a source this read
+
+# ── App 设置页鉴权开关（/admin/security/*，P1b 契约单一源） ──────────────
+
+SecurityKeyEntry:
+  type: object
+  required: [id, name, created_at]
+  properties:
+    id:
+      type: string
+      description: 密钥 id（吊销用）
+    name:
+      type: string
+    created_at:
+      type: string
+
+SecurityStatusResponse:
+  type: object
+  required: [active, policy, enforced, key_count, password_set, keys]
+  properties:
+    active:
+      type: boolean
+      description: 密钥存储可用（SecurityAuth 就位）
+    policy:
+      type: [string, "null"]
+      enum: [all, off, null]
+      description: 新请求策略；off 是迁移宽限，不等于无需鉴权
+    enforced:
+      type: boolean
+      description: 实际拦截状态
+    key_count:
+      type: integer
+      description: 有效 key 数（吊销即硬删，不含已撤销）
+    password_set:
+      type: boolean
+      description: 控制台口令是否已设置（API Key 敏感操作保护）
+    keys:
+      type: array
+      items:
+        $ref: '#/SecurityKeyEntry'
+
+SecurityEnableRequest:
+  type: object
+  required: [enforce]
+  properties:
+    enforce:
+      type: boolean
+      description: true → policy all（无 key 时自动生成首个）；false → policy off（迁移宽限）
+    key_name:
+      type: string
+      description: 首个 key 的名称（默认 inferfabric-app）
+
+SecurityEnableResponse:
+  type: object
+  required: [status, policy, enforced]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    policy:
+      type: [string, "null"]
+      enum: [all, off, null]
+    enforced:
+      type: boolean
+    key:
+      type: [string, "null"]
+      description: 一次性明文 key（仅 enforce=true 且此前无有效 key 时返回；库内只存摘要）
+    note:
+      type: [string, "null"]
+      description: 补充说明（如有）
+
+SecurityCreateKeyRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      description: key 名称（默认 inferfabric-app；同名含已吊销冲突 → 400）
+
+SecurityCreateKeyResponse:
+  type: object
+  required: [status, key, name]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    key:
+      type: string
+      description: 一次性明文 — 请立即复制保存，关闭后无法找回
+    name:
+      type: string
+    note:
+      type: string
+
+SecurityRevokeKeyRequest:
+  type: object
+  required: [id]
+  properties:
+    id:
+      type: string
+
+SecurityRevokeKeyResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [ok]
