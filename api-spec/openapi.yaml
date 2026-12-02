@@ -1328,7 +1328,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksCatalogResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1352,7 +1352,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksStatusResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1371,7 +1371,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksPolicy
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1402,7 +1402,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1437,7 +1437,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1492,7 +1492,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1524,7 +1524,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/UninstallPreviewResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1565,7 +1565,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/PacksErrorResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1607,7 +1607,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/DeployOptionsResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1645,7 +1645,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/DeployWizardError
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1687,7 +1687,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/DeployWizardError
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1721,7 +1721,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/DeployDownloadStatusResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1763,7 +1763,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/DeployWizardError
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1817,7 +1817,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/ErrorResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1967,7 +1967,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/CacheToggleResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -1991,7 +1991,7 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/AutoSwitchToggleResponse
         "403":
-          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）"
           content:
             application/json:
               schema:
@@ -2224,6 +2224,172 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "404":
           $ref: '#/components/responses/NotFound'
+
+  # ═══════════════════════════════════════════════════════════════
+  # 场景预设 + 模型池（P2 槽位8 models 岛消费；只读 GET 为主，
+  # /admin/tune POST 是唯一写路径——应用场景并重启，失败自动回滚。
+  # issue #47 零凭证：无 401 路径，浏览器 Host/Origin 门禁仍生效）
+  # ═══════════════════════════════════════════════════════════════
+
+  /admin/tune/scenarios:
+    get:
+      tags: [Dashboard]
+      summary: 场景选择集 + 当前生效场景（D5：后端直读应用层文件）
+      description: |
+        choices = ["default"] + 已定义场景（default = 模型 YAML 当前值，
+        永远存在）。active 直读应用层 active_scenarios.yaml（≡ 容器实际值）。
+        模型页「场景」弹窗阶段 1 消费。
+      operationId: getTuneScenarios
+      parameters:
+        - name: model
+          in: query
+          required: true
+          schema: { type: string }
+          description: 模型名（内部名，非 served_name）
+      responses:
+        "200":
+          description: 选择集 + 当前生效
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/TuneScenariosResponse
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "400":
+          description: 缺 model 参数
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "404":
+          description: 未知模型
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/tune/preview:
+    get:
+      tags: [Dashboard]
+      summary: 场景差异预览（不写盘）
+      description: |
+        before/after 逐键 diff（键 = after 键集）+ 校验 issues（❌ 前缀 =
+        阻断项）+ clamp_notes（越界收敛说明）。模型页「场景」弹窗阶段 2
+        消费；apply 前必经。
+      operationId: getTunePreview
+      parameters:
+        - name: model
+          in: query
+          required: true
+          schema: { type: string }
+        - name: preset
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: 差异预览
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/TunePreviewResponse
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "400":
+          description: 缺参数或 TuneError（引擎不支持该场景等）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "404":
+          description: 未知模型
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/tune:
+    post:
+      tags: [Dashboard]
+      summary: 应用场景并重启（默认 restart=true）
+      description: |
+        写应用层 + 触发引擎重启（NInfer 约 3-6s，在途请求短暂 503）；
+        启动失败自动回滚到上一状态。status 全集：
+        applied / restarted / rolled_back / already_default /
+        applied_restart_pending / rolled_back_pending（均 200）；
+        failed_rolled_back / failed_rollback_failed / failed_rollback_error
+        （HTTP 500，body 仍为完整结果含 error 说明）。
+      operationId: applyTune
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/TuneApplyRequest
+      responses:
+        "200":
+          description: 应用结果（status 语义见 description）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/TuneApplyResponse
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "400":
+          description: 缺参数或 TuneError
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "404":
+          description: 未知模型
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "500":
+          description: 重启失败（failed_* 状态，body 为完整结果）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/TuneApplyResponse
+
+  /admin/model-pools:
+    get:
+      tags: [Dashboard]
+      summary: 模型池定义视图（GET 有损视图 + raw 编辑基底）
+      description: |
+        pools → candidates[{kind,target,priority}] 是模型页「在池」提示与
+        路由页编辑器的数据源（kind=local 的 target=model_name 进模型页
+        索引；kind=cloud 的 target=provider/model_id 进云端卡提示）。
+        raw 为 YAML 原文（编辑器读-改-写基底，防丢数据）；revision 与
+        raw 同代返回（PUT 时作 expected_revision 基点）。
+      operationId: getModelPools
+      responses:
+        "200":
+          description: 池定义视图
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsView
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
 
   # ═══════════════════════════════════════════════════════════════
   # AtlasFabric island 静态资源（P1b 接缝：legacy 壳 + React 岛）

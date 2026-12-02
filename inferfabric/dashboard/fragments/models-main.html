@@ -1,0 +1,8 @@
+  <!-- P2 槽位8 拆分：模型页引擎区（P1a 页内 Tab）。island 模式下整段换装为
+       models-main 裸岛挂载片段（bundle="models"，无 section 包裹——本区是
+       tab-models 内常显内联内容）；legacy 模式原样装配 + inference.js 内联。
+       inference.js 渲染进 #modelsTabsWrap（Tab 条）与 #modelsEngPanels（引擎
+       面板，云端组为静态「云端」面板）。角色（独占/共享/空闲）信息保留在
+       模型卡（模式槽 + badge），不再纵向分组。 -->
+  <div id="modelsTabsWrap"></div>
+  <div id="modelsEngPanels"></div>

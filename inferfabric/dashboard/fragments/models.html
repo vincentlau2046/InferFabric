@@ -24,10 +24,11 @@
 
     <!-- P1a：引擎/厂商页内 Tab（inference.js 渲染进 #modelsTabsWrap；
          引擎面板动态渲染进 #modelsEngPanels，云端组为静态「云端」面板）。
-         角色（独占/共享/空闲）信息保留在模型卡（模式槽 + badge），不再纵向分组。 -->
-    <div id="modelsTabsWrap"></div>
+         角色（独占/共享/空闲）信息保留在模型卡（模式槽 + badge），不再纵向分组。
+         P2 槽位8 拆分为独立 fragment；island 模式下整段换装为 models-main
+         裸岛挂载片段（bundle="models"）；legacy 模式原样装配 + inference.js 内联。 -->
+    <!-- FRAGMENT:models-main -->
     <div id="modelsPanels">
-      <div id="modelsEngPanels"></div>
 
       <!-- 云端组（E2-B2：自配置区·云端迁入 — 模型页只管"模型"，配置区只管"连接"）。
            渲染 = cloud.js cloudRenderModels：厂商 chips（>1 厂商才出现）+ 厂商卡
