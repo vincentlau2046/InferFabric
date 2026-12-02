@@ -149,8 +149,9 @@ def get_html() -> str:
         return _cached_html
     try:
         base = (_DASHBOARD_DIR / "base.html").read_text(encoding="utf-8")
-        islands_on = (os.environ.get("IFF_DASHBOARD_ISLANDS") == "1"
-                      and not (_DASHBOARD_DIR / "dist" / "index.html").exists())
+        # dist 整页优先已由上方 _dist_html() 早退保证（IFF_DASHBOARD_DIST=1 且
+        # index.html 在 → 不走到这里）；岛模式只看自己的开关 + bundle 存在性。
+        islands_on = os.environ.get("IFF_DASHBOARD_ISLANDS") == "1"
         island_swapped: set[str] = set()
         # 替换 fragment 占位符（六区壳 + 嵌套子 fragment，按 FRAGMENTS 顺序）
         for frag_index, frag_name in enumerate(FRAGMENTS):

@@ -127,6 +127,20 @@ def test_island_cache_and_invalidate(tmp_path, monkeypatch):
     assert '<div id="af-island-security"' in dashboard.get_html()
 
 
+def test_island_mode_independent_of_dist_index_existence(tmp_path, monkeypatch):
+    """dist/index.html 常驻仓内（P0 起入库）不阻岛模式——两模式只由各自开关决定；
+    DIST 开关开时整页早退优先（test_dist_serving 已钉），岛装配不再重复设门。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    _make_islands(tmp_path)
+    dist_index = tmp_path / "dist" / "index.html"
+    dist_index.write_text("<html>P0-SKELETON</html>", encoding="utf-8")
+    monkeypatch.delenv("IFF_DASHBOARD_DIST", raising=False)  # DIST 关
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-security"' in html
+    assert "P0-SKELETON" not in html
+
+
 # ── 静态资源数据面（read_island_asset） ──
 
 def test_read_island_asset_js_and_css(tmp_path, monkeypatch):
