@@ -1782,6 +1782,198 @@ paths:
                 $ref: ./components/schemas.yaml#/DeployWizardError
 
   # ═══════════════════════════════════════════════════════════════
+  # 授权设置（legacy settings.js 与 AtlasFabric settings 岛共同消费；
+  # issue #47 零凭证——/admin/security/* 与 /admin/cache|auto-switch 无
+  # API-key 401 路径；/admin/keys/* 例外：会话 + CSRF，401 = 未登录）
+  # ═══════════════════════════════════════════════════════════════
+
+  /admin/security/console-password:
+    post:
+      tags: [Dashboard]
+      summary: 首次网页设密（Key 保护口令，本机零凭证）
+      description: |
+        {new_password}。口令规则 12–1024 UTF-8 字节（任何落盘之前校验）；
+        已设口令 → 409（更改走 /admin/keys/* 会话两跳或本机
+        "iff keys set-password"）；并发竞态条件写入（expect='unset'）。
+        不置 policy、不建 key——鉴权开关是独立的用户主动动作。
+      operationId: setConsolePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ConsolePasswordRequest
+      responses:
+        "200":
+          description: 已设置（provisioned = 本次是否顺带初始化了密钥库）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ConsolePasswordResponse
+        "400":
+          description: 体非 JSON 对象 / 口令 <12B / origins 校验不过
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "409":
+          description: 口令已设置或并发竞态（后写不得静默覆盖）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "503":
+          description: security store 不可用
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/keys/login:
+    post:
+      tags: [Dashboard]
+      summary: 控制台会话登录（当前密码换会话 + CSRF）
+      description: |
+        {password}。成功签发 HttpOnly 会话 cookie（Path=/admin/keys，
+        SameSite=Strict）并返回 {csrf, expires_in}——改密第二跳携
+        X-CSRF-Token。当前密码错误 → 401（LoginError）。
+      operationId: consoleLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/KeysLoginRequest
+      responses:
+        "200":
+          description: 会话已建立（cookie + CSRF token）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/KeysLoginResponse
+        "400":
+          description: 请求体非法
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "401":
+          description: 当前密码验证失败（LoginError）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "503":
+          description: security store 不可用
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/keys/password:
+    post:
+      tags: [Dashboard]
+      summary: 会话改密（两跳第二跳）
+      description: |
+        {current_password, new_password}，需 /admin/keys/login 会话
+        cookie + X-CSRF-Token 头。改毕既有会话全部失效。
+        当前密码不正确/竞态 → 400（error 人话 + 恢复路径提示）。
+      operationId: changeConsolePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/KeysPasswordRequest
+      responses:
+        "200":
+          description: 已修改（status ok；既有会话失效）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/KeysPasswordResponse
+        "400":
+          description: 当前密码不正确 / 记录竞态已变 / 请求体非法
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "401":
+          description: console login required（会话缺失/过期或 CSRF 不符）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "503":
+          description: security store 不可用
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/cache/toggle:
+    post:
+      tags: [Dashboard]
+      summary: 切换响应缓存开关（即时生效）
+      description: 无请求体；返回切换后的新状态。设置页「网关控制」卡消费。
+      operationId: toggleCache
+      responses:
+        "200":
+          description: 新状态
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/CacheToggleResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/auto-switch/toggle:
+    post:
+      tags: [Dashboard]
+      summary: 切换自动切换开关（立即生效，无需重启 proxy）
+      description: |
+        无请求体。返回 {auto_switch, source, env_locked, hint}：
+        source ∈ {env, file, default} = 启动时取值来源；env_locked=显式
+        EDGE_AUTO_SWITCH 环境变量存在（UI 写入只作用于当前进程，重启回
+        env 值，hint 非 null 说明此事）。
+      operationId: toggleAutoSwitch
+      responses:
+        "200":
+          description: 新状态 + 来源
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/AutoSwitchToggleResponse
+        "403":
+          description: 对端/Host/Origin 门禁拒绝（issue #47 零凭证；无 API-key 401 路径）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  # ═══════════════════════════════════════════════════════════════
   # 异常事件（R9 环缓冲；legacy anomaly.js 与 AtlasFabric anomaly 岛共同消费）
   # ═══════════════════════════════════════════════════════════════
 
