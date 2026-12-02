@@ -55,10 +55,34 @@ def _missing_fragment_html(name: str, index: int) -> str:
             f'id="tab-{name}">{hint}</section>')
 
 
+def _dist_html() -> str | None:
+    """AtlasFabric dist 构建产物优先伺服（atlasfabric-plan v1.1 §5.1 接缝 #3）。
+
+    packages/console 经 dist-sync 入库到 inferfabric/dashboard/dist/（单文件
+    index.html）。dist 存在 → 返回其内容；缺失/不可读 → None（fragments 装配
+    为 strangler 回退路径）。随下次网关重启生效（N7）；/reload-config 的
+    invalidate_cache 对 dist 同样成立。
+    """
+    dist_index = _DASHBOARD_DIR / "dist" / "index.html"
+    try:
+        return dist_index.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def get_html() -> str:
-    """组装 fragments → 返回完整 HTML。启动时缓存到内存。"""
+    """组装 fragments → 返回完整 HTML。启动时缓存到内存。
+
+    dist 优先（P0 接缝）：inferfabric/dashboard/dist/index.html 存在时整页伺服
+    AtlasFabric 构建产物（token 注入契约不变——单文件构建恰好一个 </head>）；
+    否则走 fragments 装配（legacy 回退面）。
+    """
     global _cached_html
     if _cached_html is not None:
+        return _cached_html
+    dist = _dist_html()
+    if dist is not None:
+        _cached_html = dist
         return _cached_html
     try:
         base = (_DASHBOARD_DIR / "base.html").read_text(encoding="utf-8")
