@@ -125,7 +125,7 @@ config 视图挂 5 个子 tab（router.js:28 `[null, 'packs', 'auth', 'connect',
 
 **控制台 app 特性**（`packages/console`，不发 npm，网关伺服）：
 
-- **A1 页面迁移**：**11 个迁移 PR**（§5 P2 槽位；security 已在 P1；wizard+deploy 同页合并）；
+- **A1 页面迁移**：**12 个 PR**（11 页 + 导航壳收尾槽，§5 P2；security 已在 P1；wizard+deploy 同页合并）；
 - **A2 门禁现代化**：6 个 .cjs → Playwright 正式化（4 视口 × 双主题几何断言语义不变）；
 - **A3 构建接入**：Vite 构建 dist → `inferfabric/dashboard/dist/`（dist-sync 机制见 §5.2）；
 - **A4 退役清理**：末页切换后删 **18 个** vanilla 模块（JS_MODULES 全量口径；router.js 由新
@@ -139,7 +139,7 @@ config 视图挂 5 个子 tab（router.js:28 `[null, 'packs', 'auth', 'connect',
 | **P0 脚手架** | 新仓内：npm workspaces（packages/atlasfabric + packages/console）+ Vite + React19 + TS + ESLint + Vitest + CI（构建 dist + dist-sync 机制打通，规格 §5.2）；**packages/console 自 P0 起持独立 0.1.x 版本行**（tag `console-vX.Y.Z` = dist-sync 触发源，迁移期不依赖 npm 包版本）；InferFabric 侧 6 门禁照跑 | 1 | atlasfabric CI 绿；**dist-sync PR 在 9180 隔离网关实例（EDGE_PROXY_PORT=9180）伺服验证——不为空 dist 单独重启生产**（v1.1，答反问4）；InferFabric 金丝雀照常 |
 | **P1 共享层 + 试点** | F1–F5 骨架 + **security 页**（D5，兼接缝首例 §5.1）全链路（含其 py vm 测试映射 Vitest） | 2 | security 页双主题/键盘/窄屏门禁过；hash 深链等价 |
 | **P1.5 对冲 spike** | **model-pools 不合并 spike**（隔离分支：验证 React 渲染 2227 行域——卡片/链路树性能、虚拟列表必要性；结论回写 P2 spec，**不进 main**） | 0（spike） | 风险对冲（v1.1，答反问6） |
-| **P2 页面迁移** | 由小到大（按页内最大模块行数）：anomaly(243) → connect(283) → packs(398) → wizard+deploy(458/193) → settings(462) → usage(540) → requests(669) → models(836) → status(884/462) → **cloud(1827，单列)** → routing(model-pools 2227，最后)；每页 1 PR | **11** | 每页对应门禁语义迁移并绿；功能契约逐条核对 |
+| **P2 页面迁移** | 由小到大（按页内最大模块行数）：anomaly(243) → connect(283) → packs(398) → wizard+deploy(458/193) → settings(462) → usage(540) → requests(669) → models(836) → status(884/462) → **cloud(1827，单列)** → routing(model-pools 2227) → **导航壳收尾（F4：base.html 壳/router.js → React 路由——第 12 槽承接 A4 退役）**；每页 1 PR | **12** | 每页对应门禁语义迁移并绿；功能契约逐条核对 |
 | **P3 抽包发布** | 组件沉淀入 atlasfabric 包；README/CHANGELOG；`npm publish --dry-run` → tag → CI publish **0.1.0** | 1–2 | npmjs 可装；provenance；包内容白名单干净 |
 | **P4 退役** | 删 vanilla 模块 + vm harness + 冗余 fragments；文档收口 | 1 | 全量测试绿；金丝雀 PASS；生产 7.12.x+dist 正常 |
 
@@ -154,8 +154,8 @@ app 内嵌时用 workspace `*` 引用，无版本漂移。
 get_html() 启动缓存 HTML（dashboard/__init__.py:58）。接缝四定：
 
 1. **挂载点与导航壳归属**：base.html tab 壳与 router.js **保留为宿主导航**，React island 挂到
-   各 fragment 的内容容器；hash 路由契约不变（A5）。导航壳的 React 化（F4）排 P2 后段，
-   不与首批岛耦合。
+   各 fragment 的内容容器；hash 路由契约不变（A5）。导航壳的 React 化（F4）= **P2 第 12 槽**
+   （routing 之后、A4 退役之前），不与首批岛耦合。
 2. **双轮询共存**：迁移页由 TanStack Query 自取 `/api/snapshot`（typed client），宿主 store.js
    对已迁模块**停发订阅**（按模块摘除）；并存期内双拉成本由 ETag 304 化解；
    typed client 必实现 ETag + 乱序守卫等价语义（F3）。
@@ -219,7 +219,7 @@ CI（公开仓 Actions 免费，非配额约束）定位 = 公开证据 + 回归
 | D1 | 框架 | **React 19 + TypeScript**。备选（I1）：①Vue 3.5 + TS——语料次之、模板心智近 vanilla DOM，但数据层/类型生态薄；②Svelte 5 + TS——产物最小，语料与组件库面窄；③vanilla 增强型响应式——零迁移风险但不解 bug 根类（被痛点账否决）。React 胜因：agent 语料最大 + TanStack Query 与轮询快照域契合 + 组件生态最全 |
 | D2 | 构建产物 | CI 构建 dist 入库，生产零 Node |
 | D3 | — | 编号空缺（v0 草案迭代中并入其他项；保留跳号防外部引用错位）（M7） |
-| D4 | 样式 | 保留现有 CSS token 体系，不上 Tailwind。**附则（答反问5）**：迁移期新增 token 只进包内单一源；旧 style.css（2437 行）冻结、不加新 token；页面迁移时该页切包内源——不做双写 lint |
+| D4 | 样式 | 保留现有 CSS token 体系，不上 Tailwind。**附则（答反问5 + 复核补充）**：迁移期**新增** token 只进包内单一源；**改既有 token/断点值 = 双写例外**（包内与旧 style.css 同步改，该值所属页迁移完成时删旧）——六轮根修常改值，一刀切冻结会逼出绕过；页面迁移时该页切包内源；不做双写 lint |
 | D5 | 试点页 | security（260 行最小，兼接缝首例 §5.1） |
 | D6 | 排期 | P0 先行（与挂账项无冲突）——立项已完成，待技术栈 D 项批后即开 |
 | D7 | 发布机制 | 轻量手动：PR bump 0.1.x + CHANGELOG → 合入 → tag → CI publish（不上 changesets） |
