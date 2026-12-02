@@ -23,6 +23,7 @@ from inferfabric.config import (
 )
 from inferfabric import outbound_credentials
 from inferfabric.egress import NO_PROXY_OPENER
+from inferfabric.proxy.anthropic_sanitize import sanitize_anthropic_body
 from inferfabric.proxy.sse_buffer import SSELineBuffer, first_token_ttft_cb
 from inferfabric.proxy.usage import normalize_usage
 
@@ -413,6 +414,12 @@ def forward_to_cloud(handler, data, provider_cfg, cloud_model, protocol="openai"
     # Override model with cloud model_id
     if original_model and data.get("model") != cloud_model.model_id:
         data["model"] = cloud_model.model_id
+
+    # #141 v1: anthropic 上游净化——剥离 CC tool_addition 块、definition 并入顶层
+    # tools（按 name 去重；无 tool_addition 时恒等返回，外发体逐字节不变）。
+    # 仅 anthropic 分支；OpenAI 路径不受影响。
+    if protocol == "anthropic":
+        data = sanitize_anthropic_body(data)
 
     was_stream = data.get("stream", False)
     body = json.dumps(data).encode("utf-8")
