@@ -340,6 +340,116 @@ def handle_json_response(handler, resp, model_obj, original_model, data, auth_he
 # ── Cloud provider forwarding (PR-D) ──
 
 
+def _is_mergeable_tool_addition(block) -> bool:
+    """tool_addition 块是否形状合法、可无损合并。
+
+    缺 tool/definition/name 的残缺块无法归位顶层 tools → 视为不可转换，
+    原样保留（可无损性纪律：宁可不转换，不产出错误语义）。
+    """
+    if not isinstance(block, dict) or block.get("type") != "tool_addition":
+        return False
+    tool = block.get("tool")
+    if not isinstance(tool, dict):
+        return False
+    definition = tool.get("definition")
+    if not isinstance(definition, dict):
+        return False
+    return isinstance(definition.get("name"), str) and bool(definition["name"])
+
+
+def _content_blocks(msg: dict) -> list:
+    """消息 content 归一为块列表（同角色合并用；str → 单 text 块）。"""
+    content = msg.get("content")
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    if isinstance(content, list):
+        return list(content)
+    return []
+
+
+def sanitize_anthropic_body(data):
+    """剥离 anthropic 请求体中的 tool_addition 块，工具定义无损合并进顶层 tools。
+
+    背景（#141）：Claude Code ≥2.1.333 的「消息内工具声明」把动态添加的工具以
+    {"type":"tool_addition","tool":{"type":"tool_definition","definition":…}}
+    块内联在 messages[*].content 里；部分上游（如 kimi）的 Anthropic 兼容层
+    不认该块类型，回笼统 400 invalid_request_error。转发前做无损等价转换：
+
+    - tool_addition.tool.definition 合并进顶层 tools（按 name 去重，first-wins：
+      tools 已有同名定义 → 只移除块，不覆盖既有定义）；
+    - 从 content 移除 tool_addition 块；移除后 content 为空 → 丢弃该整条消息；
+      由此造成的相邻同角色消息 → 合并 content（Anthropic 要求 user/assistant 交替）；
+    - 顶层无 tools 且确有 definition 需合并 → 新建数组。
+
+    纯函数契约：
+    - body 不含可处理的 tool_addition → **原对象返回**，json.dumps 逐字节不变；
+    - 发生转换时构建新结构返回，不修改传入的 data；
+    - 残缺 tool_addition 与其他未知块类型一律原样保留（不可转换不硬转）。
+    """
+    if not isinstance(data, dict):
+        return data
+    messages = data.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return data
+
+    # 快路径：无任何可处理块 → 原样返回（调用方 json.dumps 逐字节不变）
+    if not any(
+        _is_mergeable_tool_addition(block)
+        for msg in messages
+        if isinstance(msg, dict) and isinstance(msg.get("content"), list)
+        for block in msg["content"]
+    ):
+        return data
+
+    # 慢路径：收集 definition、重建 messages（不改传入结构）
+    existing_tools = data.get("tools")
+    new_tools: list = list(existing_tools) if isinstance(existing_tools, list) else []
+    merged_names = {
+        t.get("name") for t in new_tools
+        if isinstance(t, dict) and isinstance(t.get("name"), str)
+    }
+
+    new_messages: list = []
+    for msg in messages:
+        if not isinstance(msg, dict):
+            new_messages.append(msg)  # 非法形状原样保留
+            continue
+        content = msg.get("content")
+        if not isinstance(content, list):
+            new_messages.append(msg)  # str/None content 不携带块，原样保留
+            continue
+        kept: list = []
+        changed = False
+        for block in content:
+            if _is_mergeable_tool_addition(block):
+                changed = True
+                definition = block["tool"]["definition"]
+                if definition["name"] not in merged_names:
+                    merged_names.add(definition["name"])
+                    new_tools.append(definition)
+                # 同名已存在 → 只移除块（不覆盖既有定义）
+            else:
+                kept.append(block)
+        if not kept:
+            continue  # 移除后 content 为空 → 丢弃整条消息
+        new_messages.append(msg if not changed else {**msg, "content": kept})
+
+    # 丢弃消息可能造成相邻同角色 → 合并 content（Anthropic 要求交替）
+    alternated: list = []
+    for msg in new_messages:
+        if (alternated and isinstance(msg, dict)
+                and isinstance(alternated[-1], dict)
+                and msg.get("role") == alternated[-1].get("role")):
+            alternated[-1] = {
+                **alternated[-1],
+                "content": _content_blocks(alternated[-1]) + _content_blocks(msg),
+            }
+        else:
+            alternated.append(msg)
+
+    return {**data, "messages": alternated, "tools": new_tools}
+
+
 def forward_to_cloud(handler, data, provider_cfg, cloud_model, protocol="openai", original_model=None,
                      suppress_client_errors: bool = False, timeout: float | None = None):
     """双协议透传：OpenAI → cloud OpenAI endpoint, Anthropic → cloud Anthropic endpoint。
@@ -381,6 +491,10 @@ def forward_to_cloud(handler, data, provider_cfg, cloud_model, protocol="openai"
         _outbound_key = outbound_credentials.select_outbound_api_key(
             provider_name=provider_cfg.name,
             configured_api_key=provider_cfg.api_key)
+        # #141：Claude Code ≥2.1.333 的消息内工具声明（tool_addition 块）会被
+        # 部分上游（kimi）的 Anthropic 兼容层拒以笼统 400 —— 转发前剥离内联块、
+        # 工具定义无损合并进顶层 tools；无 tool_addition 时逐字节不变。
+        data = sanitize_anthropic_body(data)
         headers = {
             "Content-Type": "application/json",
             "x-api-key": _outbound_key,
