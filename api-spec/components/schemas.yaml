@@ -1959,7 +1959,10 @@ MonitorReportSeriesBucket:
 
 MonitorReportSeriesSide:
   type: object
-  required: [requests, tokens_in, tokens_out, tokens_in_cached, cost, priced]
+  # 终审 M1：对外键集恰为契约五键——内部 cost/priced 在出报告前剥离，
+  # 计价统一走 cost_estimate（number|null，unpriced 桶为 null 而非 0，
+  # 形状与 priced 桶一致）。
+  required: [requests, tokens_in, tokens_out, tokens_in_cached, cost_estimate]
   properties:
     requests:
       type: integer
@@ -1969,10 +1972,9 @@ MonitorReportSeriesSide:
       type: integer
     tokens_in_cached:
       type: integer
-    cost:
-      type: number
-    priced:
-      type: boolean
+    cost_estimate:
+      type: [number, "null"]
+      x-note: 桶位计价下界；unpriced 桶为 null（不归 0），partial 语义同 totals
 
 DevicePowerResponse:
   type: object

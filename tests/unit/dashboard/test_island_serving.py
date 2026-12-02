@@ -372,6 +372,9 @@ def test_multi_island_six_islands_swap(tmp_path, monkeypatch):
     html = dashboard.get_html()
     assert '<div id="af-island-usage"' in html
     assert '<section class="tab-content" id="tab-usage">' in html
+    # 根节 class 三元钉死：data-sub 岛必须仍是 view-sub（tab-content 匹配
+    # display:none 且永远等不来 .active——子页岛集体隐形且测试不红）
+    assert '<section class="view-sub" data-sub="sys" id="tab-settings">' in html
     # 前五岛不受影响，未入库页照旧
     assert '<div id="af-island-settings"' in html
     assert 'data-sub="sys"' in html
