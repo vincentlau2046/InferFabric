@@ -1502,3 +1502,180 @@ PacksErrorResponse:
       type: object
       additionalProperties: true
       description: 安装准入决策细节（422）
+
+# ── 部署向导（/admin/deploy/* + /admin/models/set-autostart；P2 槽位4） ──
+
+DeployWizardError:
+  type: object
+  required: [error]
+  properties:
+    error:
+      type: string
+      description: 机器短语（门禁=untrusted host/origin；业务=归一化错误消息）
+    code:
+      type: string
+      enum: [invalid_request, search_failed, select_file]
+      description: select_file 时前端渲染量化变体 picker
+    choices:
+      type: array
+      items:
+        type: string
+      description: select_file 变体清单（repo 内 .gguf path 全集）
+
+DeployEngineOption:
+  type: object
+  required: [id, label, available]
+  properties:
+    id:
+      type: string
+      enum: [llama_cpp, vllm, sglang]
+    label:
+      type: string
+    available:
+      type: boolean
+      description: 仅探测不安装；false → 前端禁用并提示去能力包安装
+
+DeployOptionsResponse:
+  type: object
+  required: [capabilities, engines, platform, deployment_modes]
+  properties:
+    capabilities:
+      type: array
+      items:
+        type: string
+      description: 能力全集（llm/embedding/tts/asr/ocr）
+    engines:
+      type: array
+      items:
+        $ref: '#/DeployEngineOption'
+    platform:
+      type: object
+      required: [os, arch, nvidia]
+      properties:
+        os:
+          type: string
+        arch:
+          type: string
+        nvidia:
+          type: boolean
+    deployment_modes:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+      description: 引擎 id → 部署方式清单（local-gguf/packs-catalog/local-dir；local-dir 本版本未接线）
+
+DeploySearchModel:
+  type: object
+  required: [id, name, downloads]
+  properties:
+    id:
+      type: string
+      description: org/name 两段形态（拒 .. 穿越，pull_model 白名单同源）
+    name:
+      type: string
+    downloads:
+      type: integer
+    capability_guess:
+      type: string
+      description: 仅 UI 提示（embedding/llm）；最终能力由用户在步骤①声明
+    pipeline:
+      type: [string, "null"]
+
+DeploySearchResponse:
+  type: object
+  required: [models, total]
+  properties:
+    models:
+      type: array
+      items:
+        $ref: '#/DeploySearchModel'
+    total:
+      type: integer
+
+DeployDownloadRequest:
+  type: object
+  required: [model_id]
+  properties:
+    model_id:
+      type: string
+      description: org/name 形态
+    path:
+      type: string
+      description: repo 多量化变体时必填（select_file choices 之一）；缺省且唯一变体自动选中
+
+DeployDownloadFile:
+  type: object
+  required: [path, size, source]
+  properties:
+    path:
+      type: string
+    size:
+      type: integer
+    source:
+      type: string
+      description: ModelScope resolve 直链（302 → CDN，Range 断点续传）
+
+DeployDownloadResponse:
+  type: object
+  required: [download_id, model_id, dest_dir, total_bytes, files]
+  properties:
+    download_id:
+      type: string
+    model_id:
+      type: string
+    dest_dir:
+      type: string
+      description: 落盘目录 <ws>/models/org__name/（装载默认名同源）
+    total_bytes:
+      type: integer
+    files:
+      type: array
+      items:
+        $ref: '#/DeployDownloadFile'
+
+DeployDownloadStatusResponse:
+  type: object
+  required: [stage, model_id, files_total, files_done, current_file, error, dest_dir]
+  properties:
+    stage:
+      type: string
+      enum: [listing, downloading, done, error]
+    model_id:
+      type: string
+    files_total:
+      type: integer
+    files_done:
+      type: integer
+    current_file:
+      type: [string, "null"]
+    error:
+      type: [string, "null"]
+    dest_dir:
+      type: string
+
+SetAutostartRequest:
+  type: object
+  required: [name, enabled]
+  properties:
+    name:
+      type: string
+    enabled:
+      type: boolean
+      description: 严格 bool——缺 key/字符串一律 400
+
+SetAutostartResponse:
+  type: object
+  required: [status, model, autostart, reload]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    model:
+      type: string
+    autostart:
+      type: boolean
+    reload:
+      type: string
+      description: "热重载状态（ok / skipped / failed: …）"
