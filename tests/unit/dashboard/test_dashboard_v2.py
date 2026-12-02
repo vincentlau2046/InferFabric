@@ -233,17 +233,20 @@ def test_overview_js_present():
 
 
 def test_overview_no_fake_script():
-    """状态页壳（原 overview.html 内容，A2 平移）不得残留静态原型假数据 <script>。
+    """状态页（status 壳 + status-main 总览区，P2 槽位9 拆分）不得残留静态
+    原型假数据 <script>。
 
     断言：fragment 无任何内联 <script>；无 'prototype-only' 注释标记；
     无假值 '24.1'（原型 VRAM 假值）/ MutationObserver 原型代码。
     """
-    frag = (_DASHBOARD_DIR / "fragments" / "status.html").read_text(encoding="utf-8")
-    assert "<script" not in frag, "status.html must not contain an inline <script> block"
-    assert "prototype-only" not in frag
-    assert "24.1" not in frag
-    assert "MutationObserver" not in frag
-    # 占位结构保留（overview.js 按 id 填充）
+    for name in ("status", "status-main"):
+        frag = (_DASHBOARD_DIR / "fragments" / f"{name}.html").read_text(encoding="utf-8")
+        assert "<script" not in frag, f"{name}.html must not contain an inline <script> block"
+        assert "prototype-only" not in frag
+        assert "24.1" not in frag
+        assert "MutationObserver" not in frag
+    # 占位结构保留（overview.js / status 岛按 id 填充）——总览区在 status-main
+    frag = (_DASHBOARD_DIR / "fragments" / "status-main.html").read_text(encoding="utf-8")
     assert 'id="ovActiveCard"' in frag
     assert 'id="ovActiveBody"' in frag
     assert 'id="ovSpark24h"' in frag

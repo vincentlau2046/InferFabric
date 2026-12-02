@@ -15,16 +15,19 @@ log = logging.getLogger("inferfabric.dashboard")
 _DASHBOARD_DIR = Path(__file__).parent
 _cached_html: str | None = None
 
-# Dashboard UX v3 六区 fragment 装配顺序（A2，2026-11-27）：
-# - 前六项 = 六区壳，被 base.html 直接引用；其后为嵌套子 fragment。
-# - 替换顺序契约：父级先于子级（config → cloud/security/connect/packs/settings；
-#   packs → wizard；requests → requests-main/anomaly），嵌套占位符随父级落入
-#   base 后按序替换。requests-main 在 index 6（六区壳边界之后）——六区壳
-#   （前 6 项）的缺失降级语义（div.tab-content）不受插位影响。
+# Dashboard UX v3 六区 fragment 装配顺序（A2，2026-11-27；槽位9 起六区壳与
+# 拆分子 fragment 交错，不再「前六壳 + 子页」两段式）：
+# - 六区壳 = _SIX_VIEW_SHELLS 集合（显式名单，缺失降级语义按名判定，不受
+#   插位影响）；其余为嵌套子 fragment，被某个已注册父级唯一引用。
+# - 替换顺序契约：父级先于子级（status → status-main；requests →
+#   requests-main/anomaly；models → models-main；config →
+#   cloud/security/connect/packs/settings；packs → wizard），嵌套占位符随
+#   父级落入 base 后按序替换。
 # - 缺失文件 graceful 降级（warning + 占位提示），不残留占位符。
-FRAGMENTS = ["status", "requests", "usage", "routing", "models", "config",
-             "requests-main", "models-main", "anomaly", "cloud", "security",
-             "settings", "connect", "packs", "wizard"]
+SIX_VIEW_SHELLS = ("status", "requests", "usage", "routing", "models", "config")
+FRAGMENTS = ["status", "status-main", "requests", "usage", "routing", "models",
+             "config", "requests-main", "models-main", "anomaly", "cloud",
+             "security", "settings", "connect", "packs", "wizard"]
 
 # Dashboard v2 JS 模块加载顺序（缺失文件 graceful 跳过 + warning）。
 # 后续任务逐步填充 charts/overview/inference/deploy/cloud；monitor/anomaly 已存在。
@@ -41,18 +44,20 @@ JS_MODULES = ["ui", "store", "router", "charts", "overview", "inference",
 # 但其事件委托/进度逻辑仍由 deploy.js 承载；deploy 不再是独立 fragment/tab）。
 
 
-def _missing_fragment_html(name: str, index: int) -> str:
+def _missing_fragment_html(name: str) -> str:
     """缺失 fragment 的占位降级（E2-C①：嵌套占位降级提示必须可见）。
 
-    - 六区壳（前 6 项）→ div.tab-content（壳语义不变）；
-    - 嵌套子 fragment（config 五子页 / wizard，index >= 6）→
-      section.view-sub.on（子页语义对齐 + .on 强制可见 — 旧实现生成
-      div.tab-content，嵌套占位符在父壳内部且 view-sub 未置 on，
-      display:none 使提示永不可见）。
+    - 六区壳（SIX_VIEW_SHELLS 显式名单，按名判定——槽位9 起 FRAGMENTS 交错
+      插入拆分子 fragment，index 边界不再可靠）→ div.tab-content（壳语义
+      不变）；
+    - 其余嵌套子 fragment（status-main/models-main/requests-main、config
+      五子页 / wizard 等）→ section.view-sub.on（子页语义对齐 + .on 强制
+      可见 — 旧实现生成 div.tab-content，嵌套占位符在父壳内部且 view-sub
+      未置 on，display:none 使提示永不可见）。
     """
     hint = (f'<p style="padding:2em;color:#9ca3af;">⚠️ Fragment {name} '
             f'加载失败，查看 iff 日志</p>')
-    if index < 6:
+    if name in SIX_VIEW_SHELLS:
         return (f'<div class="tab-content" id="tab-{name}">{hint}</div>')
     return (f'<section class="view-sub on" data-sub="{name}" '
             f'id="tab-{name}">{hint}</section>')
@@ -123,6 +128,16 @@ ISLANDS: dict[str, dict] = {
     # bundle 缺失回退 legacy 原样（§5.3）。
     "models-main": {"bare": True, "bundle": "models",
                     "js_suppressed": ["inference"]},
+    # P2 槽位9：status-main（状态总览区）——第二个**裸岛**（meta.bare 同款）。
+    # section#tab-overview 是 tab-status 内常显内联内容——非 data-sub/view-sub
+    # 也非 tab-content 可见性管理节，包任何壳都会集体隐形（models-main 同款
+    # 配方）。fragment 拆分为 status.html 壳（tab-status + section#tab-overview）
+    # + status-main.html 总览区。bundle="status"（资源名 dist/islands/status.*），
+    # mount id af-island-status-main。legacy overview.js（884 行）整段接管抑制；
+    # 遥测带 #telemetryRail 为 shell 级全局元素，岛经 sync_meta 无条件命令式
+    # 刷新（不随视图门控）。bundle 缺失回退 legacy 原样（§5.3）。
+    "status-main": {"bare": True, "bundle": "status",
+                    "js_suppressed": ["overview"]},
 }
 
 
@@ -212,7 +227,7 @@ def get_html() -> str:
         island_swapped: set[str] = set()
         suppressed_js: set[str] = set()
         # 替换 fragment 占位符（六区壳 + 嵌套子 fragment，按 FRAGMENTS 顺序）
-        for frag_index, frag_name in enumerate(FRAGMENTS):
+        for frag_name in FRAGMENTS:
             if islands_on and frag_name in ISLANDS:
                 snippet = _island_snippet(frag_name, ISLANDS[frag_name])
                 if snippet is not None:
@@ -226,7 +241,7 @@ def get_html() -> str:
                 frag = frag_path.read_text(encoding="utf-8")
             except FileNotFoundError:
                 log.warning("Dashboard fragment missing: %s", frag_path)
-                frag = _missing_fragment_html(frag_name, frag_index)
+                frag = _missing_fragment_html(frag_name)
             base = base.replace(f"<!-- FRAGMENT:{frag_name} -->", frag)
         # 替换 CSS 占位符
         css_path = _DASHBOARD_DIR / "fragments" / "style.css"

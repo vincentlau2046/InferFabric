@@ -1,75 +1,9 @@
 <div class="tab-content active" id="tab-status">
   <section id="tab-overview">
-    <!-- 首读：现在跑什么、设备还有多少空间。 -->
-    <div class="if-grid">
-      <div class="col-8">
-        <div class="if-card" id="ovActiveCard">
-          <div class="if-card-hdr">
-            <span class="status-dot"></span>
-            <span class="if-card-title muted">加载中…</span>
-          </div>
-          <div class="if-card-body" id="ovActiveBody"></div>
-        </div>
-      </div>
-      <div class="col-4">
-        <div class="if-card" id="ovTelemetry">
-          <div class="if-card-hdr">
-            <span class="if-card-title">设备遥测</span>
-            <span class="if-card-sub" id="ovTeleFresh"></span>
-          </div>
-          <div class="if-card-body" id="ovTeleBody">
-            <div class="spark-empty muted">加载中…</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="if-grid">
-      <div class="col-8">
-        <div class="if-card" id="ovSituation">
-          <div class="if-card-hdr">
-            <span class="if-card-title">近期调用</span>
-            <a class="if-card-link" href="#/requests">查看全部请求</a>
-          </div>
-          <div class="if-card-body" id="ovSitBody">
-            <div class="spark-empty muted">加载中…</div>
-          </div>
-        </div>
-      </div>
-      <div class="col-4">
-        <div class="if-card" id="ovSpark24h">
-          <div class="if-card-hdr">
-            <span class="if-card-title">请求趋势</span>
-            <span class="if-card-sub">近 7 天</span>
-          </div>
-          <div class="if-card-body ov-spark-body">
-            <div class="spark-empty muted">加载中…</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="if-grid">
-      <div class="col-12">
-        <div class="if-card" id="ovAnomTop">
-          <div class="if-card-hdr">
-            <span class="if-card-title">最近异常</span>
-            <a class="if-card-link" href="#" data-action="view-all">查看全部</a>
-          </div>
-          <div class="if-card-body"><div class="spark-empty muted">加载中…</div></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 维护不与读数竞争；继续由 overview.js 处理原有确认。 -->
-    <details class="status-maintenance" id="sysOpsCard">
-      <summary>系统维护</summary>
-      <div class="if-row sys-ops">
-        <button type="button" class="btn btn-sec" data-action="release"><svg><use href="#s-release"/></svg>释放 GPU</button>
-        <button type="button" class="btn btn-sec" data-action="reconcile"><svg><use href="#s-refresh"/></svg>对账</button>
-        <button type="button" class="btn btn-sec" data-action="reload"><svg><use href="#s-gear"/></svg>重载配置</button>
-        <button type="button" class="btn btn-danger" data-action="reset"><svg><use href="#s-alert"/></svg>强制重置</button>
-      </div>
-    </details>
+    <!-- P2 槽位9 拆分：状态总览区。island 模式下整段换装为 status-main 裸岛
+         挂载片段（bundle="status"，裸岛——section#tab-overview 是 tab-status
+         内常显内联内容，非 data-sub/tab-content 可见性管理节，包裹会重复壳）；
+         legacy 模式原样装配 + overview.js 内联。 -->
+    <!-- FRAGMENT:status-main -->
   </section>
 </div>
