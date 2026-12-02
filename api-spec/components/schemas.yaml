@@ -204,6 +204,7 @@ SwitchResponse:
   properties:
     status:
       type: string
+      description: switched / already_active / error（受管闸拒绝等）
     model:
       type: string
     gpu_mode:
@@ -212,6 +213,25 @@ SwitchResponse:
       type: number
     results:
       type: object
+    rollback:
+      type: string
+      description: 启动失败自动回滚结果（succeeded / failed）——UI 据此报「已恢复原模型」
+    reason_code:
+      type: string
+    message:
+      type: string
+      description: "失败原文（issue #49 自解释载荷）"
+    error:
+      type: string
+      description: 失败原文（legacy 取值链 hint → error → message 的中间位；与 message 并存的历史字段）
+    kind:
+      type: string
+    hint:
+      type: string
+      description: "人话说明（issue #49；UI 优先于 message 透出）"
+    action:
+      type: string
+      description: 下一步建议（UI 以「下一步：」前缀附于 hint）
 
 StopRequest:
   type: object
@@ -1359,7 +1379,7 @@ PackStatusRecord:
     reason:
       type: string
       nullable: true
-      description: issue #49 自解释——登记过的失败原因码
+      description: "issue #49 自解释——登记过的失败原因码"
     kind:
       type: string
       nullable: true
@@ -2031,3 +2051,172 @@ DevicePowerTotals:
     count:
       type: integer
       description: 参与聚合的采样条数
+
+# ═══════════════════════════════════════════════════════════════════
+# P2 槽位8 models 岛：场景预设（/admin/tune/*）+ 模型池视图
+# （/admin/model-pools GET）+ SwitchResponse 自解释字段补全
+# ═══════════════════════════════════════════════════════════════════
+
+TuneScenariosResponse:
+  type: object
+  required: [model, choices, active]
+  properties:
+    model:
+      type: string
+    choices:
+      type: array
+      items: { type: string }
+      description: 场景名全集（["default"] + 已定义场景；default = 模型 YAML 当前值）
+    active:
+      type: string
+      description: 当前生效场景（直读应用层文件；"" = default）
+
+TunePreviewResponse:
+  type: object
+  required: [model, preset, active_preset, before, after, changed, issues, clamp_notes]
+  properties:
+    model:
+      type: string
+    preset:
+      type: string
+    active_preset:
+      type: string
+      description: 应用层当前值（"" = default）
+    before:
+      type: object
+      additionalProperties: true
+      description: 现值（键集 = after 键集；缺失键 UI 按 — 处理）
+    after:
+      type: object
+      additionalProperties: true
+      description: 目标值（clamp 后）
+    changed:
+      type: object
+      additionalProperties: true
+      description: before→after 有差异的键 → before 值
+    issues:
+      type: array
+      items: { type: string }
+      description: 校验问题（❌ 前缀 = 阻断项，UI 照原文透出）
+    clamp_notes:
+      type: array
+      items: { type: string }
+      description: 越界收敛说明（UI 以 ⚙ 前缀标注）
+
+TuneApplyRequest:
+  type: object
+  required: [model, preset]
+  properties:
+    model:
+      type: string
+    preset:
+      type: string
+    restart:
+      type: boolean
+      default: true
+      description: false = 仅写应用层（applied_restart_pending），不重启引擎
+
+TuneApplyResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      description: |
+        applied / restarted / rolled_back / already_default /
+        applied_restart_pending / rolled_back_pending（HTTP 200）；
+        failed_rolled_back / failed_rollback_failed / failed_rollback_error
+        （HTTP 500）。UI 文案映射 legacy msgs 表逐一同形。
+    model:
+      type: string
+    preset:
+      type: string
+    active_preset:
+      type: string
+      description: 最终生效场景（"" = default）；UI 据此本地刷新徽标
+    diff:
+      type: object
+      additionalProperties: true
+    restart:
+      type: object
+      additionalProperties: true
+      description: 重启子结果（skipped/子进程状态）；未重启时 null/缺失
+    error:
+      type: string
+      description: 失败说明（failed_* / TuneError 时存在）
+
+ModelPoolsView:
+  type: object
+  required: [revision, pools, configured]
+  properties:
+    revision:
+      type: integer
+      description: 池配置修订号（PUT expected_revision 基点；与 raw 同代返回）
+    pools:
+      type: object
+      additionalProperties:
+        $ref: "#/ModelPoolView"
+    configured:
+      type: boolean
+      description: model_pools.yaml 是否存在（false = 未配置池）
+    load_error:
+      type: [string, "null"]
+      description: 磁盘存量载入失败说明（容忍载入时非 null）
+    raw:
+      type: string
+      description: YAML 原文（编辑器读-改-写基底，防丢数据）
+
+ModelPoolView:
+  type: object
+  required: [enabled, strategy, allowed_locations, accept_declared,
+             allow_cross_location, max_attempts, deadline_ms, issues, candidates]
+  properties:
+    enabled:
+      type: boolean
+    strategy:
+      type: string
+      enum: [priority_failover, first_only]
+      description: 组级回退策略（WS2）
+    allowed_locations:
+      type: array
+      items: { type: string }
+      description: local/cloud 子集；空 = 不启用任何位置
+    accept_declared:
+      type: boolean
+    allow_cross_location:
+      type: boolean
+    max_attempts:
+      type: integer
+    deadline_ms:
+      type: integer
+    issues:
+      type: array
+      items: { type: string }
+      description: 载入期校验问题（提示性，不阻断只读）
+    candidates:
+      type: array
+      items:
+        $ref: "#/ModelPoolCandidateView"
+
+ModelPoolCandidateView:
+  type: object
+  required: [id, priority, kind, target, features, evidence]
+  properties:
+    id:
+      type: string
+    priority:
+      type: integer
+      description: 越小越优先，池内唯一
+    kind:
+      type: string
+      enum: [local, cloud]
+    target:
+      type: string
+      description: local = model_name；cloud = provider/model_id
+    features:
+      type: array
+      items: { type: string }
+    evidence:
+      type: object
+      additionalProperties: { type: string }
+      description: 协议 → 证据状态（observed/declared/…）

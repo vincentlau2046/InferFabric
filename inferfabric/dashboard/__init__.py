@@ -23,8 +23,8 @@ _cached_html: str | None = None
 #   （前 6 项）的缺失降级语义（div.tab-content）不受插位影响。
 # - 缺失文件 graceful 降级（warning + 占位提示），不残留占位符。
 FRAGMENTS = ["status", "requests", "usage", "routing", "models", "config",
-             "requests-main", "anomaly", "cloud", "security", "settings",
-             "connect", "packs", "wizard"]
+             "requests-main", "models-main", "anomaly", "cloud", "security",
+             "settings", "connect", "packs", "wizard"]
 
 # Dashboard v2 JS 模块加载顺序（缺失文件 graceful 跳过 + warning）。
 # 后续任务逐步填充 charts/overview/inference/deploy/cloud；monitor/anomaly 已存在。
@@ -112,6 +112,17 @@ ISLANDS: dict[str, dict] = {
     # legacy 原样（§5.3）。
     "requests-main": {"sub": "main", "bundle": "requests",
                       "js_suppressed": ["requests"]},
+    # P2 槽位8：models-main（模型页引擎区）——首个**裸岛**（meta.bare：snippet
+    # 不带 section 包裹）。引擎 Tab + 引擎面板区是 tab-models 内的常显内联
+    # 内容——非 data-sub/view-sub 也非 tab-content 可见性管理节，包任何壳
+    # （view-sub 等 .on / tab-content 等 .active）都会集体隐形。fragment 拆分
+    # 为 models.html 壳（引擎指标条 + 云端组 + 部署入口）+ models-main.html
+    # 引擎区。bundle="models"（资源名），mount id af-island-models-main。
+    # legacy inference.js 抑制；云端组继续由在役 cloud.js 渲染、引擎指标条由
+    # monitor.js renderKpis 渲染（岛侧补 data-action 委托桥，见岛入口注释）。
+    # bundle 缺失回退 legacy 原样（§5.3）。
+    "models-main": {"bare": True, "bundle": "models",
+                    "js_suppressed": ["inference"]},
 }
 
 
@@ -123,6 +134,9 @@ def _island_snippet(name: str, meta: dict) -> str | None:
     tab 寻址与子页语义与 legacy 完全一致。meta.bundle = 资源名 override
     （P2 槽位7 requests-main：多岛复用同一打包名 dist/islands/requests.*，
     mount id 仍随岛名 af-island-<name> 独立）。
+    meta.bare = 裸岛（P2 槽位8 models-main）：不产 section 壳，只出
+    link + mount div + script——岛区是父壳内常显内联内容（非 data-sub /
+    tab-content 可见性管理节，包壳即集体隐形）。
     """
     bundle = meta.get("bundle", name)
     js_path = _DASHBOARD_DIR / "dist" / "islands" / f"{bundle}.js"
@@ -136,6 +150,10 @@ def _island_snippet(name: str, meta: dict) -> str | None:
         css_line = f'  <link rel="stylesheet" href="/dist/islands/{bundle}.css">\n'
     except OSError:
         pass
+    if meta.get("bare"):
+        return (f'{css_line}'
+                f'  <div id="af-island-{name}" class="af-island"></div>\n'
+                f'  <script type="module" src="/dist/islands/{bundle}.js"></script>')
     sub = meta.get("sub")
     sub_attr = f' data-sub="{sub}"' if sub else ""
     # view 级岛（无 sub，如 usage）：根节与 legacy fragment 同形 tab-content

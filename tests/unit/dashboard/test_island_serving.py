@@ -23,11 +23,11 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "<html><head></head><body>"
         "<!-- FRAGMENT:status --><!-- FRAGMENT:requests --><!-- FRAGMENT:anomaly -->"
         "<!-- FRAGMENT:security --><!-- FRAGMENT:connect --><!-- FRAGMENT:packs -->"
-        "<!-- FRAGMENT:settings --><!-- FRAGMENT:usage -->"
+        "<!-- FRAGMENT:settings --><!-- FRAGMENT:usage --><!-- FRAGMENT:models -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
         "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
-        "USE:{<!-- JS:usage -->}REQJ:{<!-- JS:requests -->}"
+        "USE:{<!-- JS:usage -->}REQJ:{<!-- JS:requests -->}INF:{<!-- JS:inference -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -65,6 +65,18 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (frags / "requests-main.html").write_text(
         "<section class='view-sub' data-sub='main'>LEGACY-REQS-MAIN</section>",
         encoding="utf-8")
+    # P2 槽位8：models 壳（引擎指标条 + 云端组 + 部署入口）内嵌 models-main
+    # 占位符——引擎 Tab + 引擎面板区域拆出为「裸岛」（tab-models 内常显内联
+    # 内容，非 visibility 管理节，snippet 不得带 section 包裹）。
+    (frags / "models.html").write_text(
+        "<div id='tab-models'>MONKPIS-BAR<!-- FRAGMENT:models-main -->"
+        "<section id='infCloudGroup'>LEGACY-CLOUD-GROUP</section>"
+        "<div id='infDeployCard'>LEGACY-DEPLOY-HINT</div></div>",
+        encoding="utf-8")
+    (frags / "models-main.html").write_text(
+        "<div id='modelsTabsWrap'></div><div id='modelsEngPanels'>"
+        "LEGACY-MODELS-MAIN</div>",
+        encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
     (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
@@ -78,6 +90,8 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (js / "usage.js").write_text("window.LEGACY_USAGE=1;", encoding="utf-8")
     (js / "requests.js").write_text(
         "window.LEGACY_REQUESTS=1;var CORRELATION_WINDOW_S=300;", encoding="utf-8")
+    (js / "inference.js").write_text(
+        "window.LEGACY_INFERENCE=1;var ENGINE_LABEL={};", encoding="utf-8")
     return tmp_path
 
 
@@ -431,6 +445,72 @@ def test_requests_main_bundle_missing_falls_back(tmp_path, monkeypatch):
     assert '<div id="af-island-requests-main"' not in html
     assert "LEGACY-REQS-MAIN" in html
     assert "window.LEGACY_REQUESTS=1;" in html
+
+
+def test_models_main_island_bare_snippet_bundle_override(tmp_path, monkeypatch):
+    """P2 槽位8：models-main 裸岛——引擎 Tab + 引擎面板区是 tab-models 内的
+    常显内联内容（非 data-sub/view-sub 也非 tab-content 可见性管理节），
+    snippet **不带 section 包裹**（view-sub 需要 .on、tab-content 需要 .active，
+    嵌套节两者都等不来 → 集体隐形）；bundle 复用 models 资源名，mount id
+    af-island-models-main；legacy inference.js 抑制；引擎指标条/云端组/
+    部署入口留壳（monitor.js renderKpis 与 cloud.js cloudRenderModels 继续在役）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "models.js").write_text("console.log('MODELS-ISLAND');",
+                                       encoding="utf-8")
+    (islands / "models.css").write_text(".af-models-note{}", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    # 裸挂载片段：link + mount div + module script，无 section 包裹
+    assert '<link rel="stylesheet" href="/dist/islands/models.css">' in html
+    assert '<div id="af-island-models-main" class="af-island"></div>' in html
+    assert '<script type="module" src="/dist/islands/models.js"></script>' in html
+    assert 'id="tab-models-main"' not in html
+    # legacy 引擎区内容与 inference.js 内联退场（js_suppressed=["inference"]）
+    assert "LEGACY-MODELS-MAIN" not in html
+    assert "window.LEGACY_INFERENCE=1;" not in html
+    # 壳保留：tab-models + 引擎指标条 + 云端组 + 部署入口
+    assert "id='tab-models'" in html
+    assert "MONKPIS-BAR" in html
+    assert "LEGACY-CLOUD-GROUP" in html
+    assert "LEGACY-DEPLOY-HINT" in html
+    # 邻页照旧
+    assert "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
+
+
+def test_models_main_bundle_missing_falls_back(tmp_path, monkeypatch):
+    """models bundle 缺失 → 逐岛回退 legacy：引擎区 + inference.js 原样内联
+    （模型卡/生命周期操作/场景弹窗不因岛迁移缺席而受损）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-models-main"' not in html
+    assert "LEGACY-MODELS-MAIN" in html
+    assert "window.LEGACY_INFERENCE=1;" in html
+
+
+def test_multi_island_seven_islands_swap(tmp_path, monkeypatch):
+    """P2 槽位8：models-main（裸岛，bundle=models）加入注册表——七岛各自装配，
+    各 legacy JS 各自退场，未入库页照旧 legacy。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    for name in ("security", "anomaly", "connect", "packs", "settings", "usage",
+                 "requests", "models"):
+        (islands / f"{name}.js").write_text(f"console.log('{name.upper()}');",
+                                            encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-models-main"' in html
+    assert '<script type="module" src="/dist/islands/models.js"></script>' in html
+    assert "window.LEGACY_INFERENCE=1;" not in html
+    assert "LEGACY-MODELS-MAIN" not in html
+    # 前六岛不受影响，未入库页照旧
+    assert '<div id="af-island-requests-main"' in html
+    assert "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──
