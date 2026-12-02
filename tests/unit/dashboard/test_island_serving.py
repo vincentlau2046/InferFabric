@@ -22,7 +22,9 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (tmp_path / "base.html").write_text(
         "<html><head></head><body>"
         "<!-- FRAGMENT:status --><!-- FRAGMENT:anomaly --><!-- FRAGMENT:security -->"
+        "<!-- FRAGMENT:connect -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
+        "CONN:{<!-- JS:connect -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -34,11 +36,15 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (frags / "security.html").write_text(
         "<section id='tab-security' data-sub='auth'>LEGACY-SEC</section>",
         encoding="utf-8")
+    (frags / "connect.html").write_text(
+        "<section id='tab-connect' data-sub='connect'>LEGACY-CONN</section>",
+        encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
     (js / "store.js").write_text("window.LEGACY_STORE=1;", encoding="utf-8")
     (js / "anomaly.js").write_text("window.LEGACY_ANOMALY=1;", encoding="utf-8")
     (js / "security.js").write_text("window.LEGACY_SECURITY=1;", encoding="utf-8")
+    (js / "connect.js").write_text("window.LEGACY_CONNECT=1;", encoding="utf-8")
     return tmp_path
 
 
@@ -170,7 +176,7 @@ def test_multi_island_swap(tmp_path, monkeypatch):
 
 
 def test_multi_island_partial_bundles_fallback_independently(tmp_path, monkeypatch):
-    """只入库了 anomaly 岛 → anomaly 换岛、security 逐岛回退 legacy（独立降级）。"""
+    """只入库了 anomaly 岛 → anomaly 换岛、security/connect 逐岛回退 legacy（独立降级）。"""
     monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
     islands = tmp_path / "dist" / "islands"
     islands.mkdir(parents=True)
@@ -181,6 +187,32 @@ def test_multi_island_partial_bundles_fallback_independently(tmp_path, monkeypat
     assert "LEGACY-ANOM" not in html
     assert '<div id="af-island-security"' not in html
     assert "LEGACY-SEC" in html
+    assert '<div id="af-island-connect"' not in html
+    assert "LEGACY-CONN" in html
+
+
+def test_multi_island_three_islands_swap(tmp_path, monkeypatch):
+    """P2 槽位2：connect（config 子页 data-sub=connect）加入注册表——三岛各自
+    装配，legacy JS 各自退场，未入库页照旧 legacy。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    for name in ("security", "anomaly", "connect"):
+        (islands / f"{name}.js").write_text(f"console.log('{name.upper()}');",
+                                            encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-connect"' in html
+    assert '<script type="module" src="/dist/islands/connect.js"></script>' in html
+    assert 'id="tab-connect"' in html
+    assert 'data-sub="connect"' in html
+    assert "LEGACY-CONN" not in html
+    assert "window.LEGACY_CONNECT=1;" not in html
+    # 前两岛不受影响，未入库页照旧
+    assert '<div id="af-island-security"' in html
+    assert '<div id="af-island-anomaly"' in html
+    assert "legacy-status" in html
+    assert "window.LEGACY_STORE=1;" in html
 
 
 # ── 静态资源数据面（read_island_asset） ──
