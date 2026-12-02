@@ -136,7 +136,7 @@ config 视图挂 5 个子 tab（router.js:28 `[null, 'packs', 'auth', 'connect',
 | 阶段 | 内容 | PR 数 | 验收门禁 |
 |---|---|---|---|
 | **P0 脚手架** | 新仓内：npm workspaces（packages/atlasfabric + packages/console）+ Vite + React19 + TS + ESLint + Vitest + CI（构建 dist + dist-sync 机制打通，规格 §5.2）；**packages/console 自 P0 起持独立 0.1.x 版本行**（tag `console-vX.Y.Z` = dist-sync 触发源，迁移期不依赖 npm 包版本）；InferFabric 侧 6 门禁照跑 | 1 | atlasfabric CI 绿；**dist-sync PR 在 9180 隔离网关实例（EDGE_PROXY_PORT=9180）伺服验证——不为空 dist 单独重启生产**（v1.1，答反问4）；InferFabric 金丝雀照常 |
-| **P1 共享层 + 试点** | F1–F5 骨架 + **security 页**（D5，兼接缝首例 §5.1）全链路（含其 py vm 测试映射 Vitest） | 2 | security 页双主题/键盘/窄屏门禁过；hash 深链等价 |
+| **P1 共享层 + 试点** | F1–F5 骨架 + **security 页**（D5，兼接缝首例 §5.1）全链路（含其 py vm 测试映射 Vitest）；架构定型按 §5.4 清单执行 | 2 | security 页双主题/键盘/窄屏门禁过；hash 深链等价 |
 | **P1.5 对冲 spike** | **model-pools 不合并 spike**（隔离分支：验证 React 渲染 2227 行域——卡片/链路树性能、虚拟列表必要性；结论回写 P2 spec，**不进 main**） | 0（spike） | 风险对冲（v1.1，答反问6） |
 | **P2 页面迁移** | 由小到大（按页内最大模块行数）：anomaly(243) → connect(283) → packs(398) → wizard+deploy(458/193) → settings(462) → usage(540) → requests(669) → models(836) → status(884/462) → **cloud(1827，单列)** → routing(model-pools 2227) → **导航壳收尾（F4：base.html 壳/router.js → React 路由——第 12 槽承接 A4 退役）**；每页 1 PR | **12** | 每页对应门禁语义迁移并绿；功能契约逐条核对 |
 | **P3 抽包发布** | 组件沉淀入 atlasfabric 包；README/CHANGELOG；`npm publish --dry-run` → tag → CI publish **0.1.0** | 1–2 | npmjs 可装；provenance；包内容白名单干净 |
@@ -185,6 +185,22 @@ get_html() 启动缓存 HTML（dashboard/__init__.py:58）。接缝四定：
   安装期 8999（旧平台）与 9200（新平台）按端口共存互不冲突；切换清单含 API 客户端
   （本地 agents `:8999/v1/...`）配置迁移 + `iff-post-restart-check.sh --port` 默认值更新；
   切换与 8999 下线时机由用户裁决。
+
+### 5.4 P1 架构定型清单（2026-12-02 用户批准；security 试点 = 定型点）
+
+五个 P1+ 架构决策点的工作默认（推荐即裁决），security 试点逐项试用后结论回写本节，
+试点通过才批量迁移（P2）：
+
+| # | 决策点 | 工作默认 |
+|---|---|---|
+| **K1** | 客户端状态边界 | 页面局部 state + 必要时局部 Context；**不引全局 store**（Redux/zustand 不上）——旧 bug 根类即全局手工同步，不再造；服务端状态一律 TanStack Query |
+| **K2** | 目录规范 | **feature-sliced-lite**：`src/features/{page}/`（组件 + hooks + api 同域内聚），跨页共享件入 `src/components/`、`src/lib/`——「一页一 PR」域内聚的结构基础 |
+| **K3** | 图表封装边界（F5） | echarts 实例生命周期/主题切换/resize 归 `<EChart>` 封装层，页面只见声明式 props（option + data） |
+| **K4** | React 侧路由 | **不引 react-router**：宿主 router.js 扛 hash 契约到 P2 第 12 槽（§5.1.1）；岛内轻量 sub 状态自管，避免双路由打架；深链契约（A5）由宿主继续扛 |
+| **K5** | CSS 架构 | token 单一源（D4 附则：新增 token 只进包内、改值双写例外）+ 普通 CSS + BEM-lite；不引 CSS-in-JS / CSS Modules（token 体系是资产） |
+
+**刻意不做的优化（YAGNI）**：不上 Redux/zustand 全局状态、不做 SSR、不做微前端、
+不做权限/多租户——单用户本地控制台，这些是负资产；前端优化不外溢到平台后端。
 
 ## 6. 风险与回退
 
