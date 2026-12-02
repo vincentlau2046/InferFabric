@@ -7,6 +7,7 @@ G-3a: 拆分 dashboard.py 单文件 → fragments + js 目录
 """
 
 import logging
+import os
 from pathlib import Path
 
 log = logging.getLogger("inferfabric.dashboard")
@@ -59,10 +60,13 @@ def _dist_html() -> str | None:
     """AtlasFabric dist 构建产物优先伺服（atlasfabric-plan v1.1 §5.1 接缝 #3）。
 
     packages/console 经 dist-sync 入库到 inferfabric/dashboard/dist/（单文件
-    index.html）。dist 存在 → 返回其内容；缺失/不可读 → None（fragments 装配
-    为 strangler 回退路径）。随下次网关重启生效（N7）；/reload-config 的
-    invalidate_cache 对 dist 同样成立。
+    index.html）。**开关缺省关**：IFF_DASHBOARD_DIST=1 时才启用——P0 骨架
+    dist 不得接管生产控制台（strangler「旧页随时可用」§5.3），P1 真页就绪后
+    在部署环境显式置位。dist 缺失/不可读/开关关 → None（fragments 装配回退）。
+    随下次网关重启生效（N7）；/reload-config 的 invalidate_cache 对 dist 同样成立。
     """
+    if os.environ.get("IFF_DASHBOARD_DIST") != "1":
+        return None
     dist_index = _DASHBOARD_DIR / "dist" / "index.html"
     try:
         return dist_index.read_text(encoding="utf-8")

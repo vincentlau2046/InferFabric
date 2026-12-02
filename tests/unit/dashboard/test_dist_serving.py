@@ -13,9 +13,31 @@ import inferfabric.dashboard as dashboard
 
 @pytest.fixture(autouse=True)
 def _reset_cache(monkeypatch):
-    """每个用例从干净缓存出发（get_html 启动缓存语义的隔离）。"""
+    """每个用例从干净缓存出发（get_html 启动缓存语义的隔离）。
+
+    缺省置位 IFF_DASHBOARD_DIST=1：dist 契约用例在「开关开」前提下运行；
+    开关本身的行为由 test_dist_serving_requires_env_flag 单独钉住。
+    """
     monkeypatch.setattr(dashboard, "_cached_html", None)
+    monkeypatch.setenv("IFF_DASHBOARD_DIST", "1")
     yield
+
+
+def test_dist_serving_requires_env_flag(tmp_path, monkeypatch):
+    """IFF_DASHBOARD_DIST 未置位 → 即使 dist 在也走 fragments（生产安全缺省）。
+
+    P0 骨架 dist 不应接管生产控制台：开关默认关，P1 真页就绪后在
+    部署环境显式置位（strangler「旧页随时可用」，§5.3）。
+    """
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html><body id='dist-app'>NEW</body></html>",
+                                     encoding="utf-8")
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.delenv("IFF_DASHBOARD_DIST", raising=False)
+    html = dashboard.get_html()
+    assert "<div id='legacy'>ok</div>" in html
+    assert "dist-app" not in html
 
 
 def _make_legacy_dir(tmp_path: Path) -> Path:
