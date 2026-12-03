@@ -23,13 +23,15 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "<html><head></head><body>"
         "<!-- FRAGMENT:status --><!-- FRAGMENT:requests --><!-- FRAGMENT:anomaly -->"
         "<!-- FRAGMENT:security --><!-- FRAGMENT:connect --><!-- FRAGMENT:packs -->"
-        "<!-- FRAGMENT:settings --><!-- FRAGMENT:usage --><!-- FRAGMENT:models -->"
+        "<!-- FRAGMENT:settings --><!-- FRAGMENT:usage --><!-- FRAGMENT:routing -->"
+        "<!-- FRAGMENT:models -->"
         "<!-- FRAGMENT:config -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
         "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
         "USE:{<!-- JS:usage -->}REQJ:{<!-- JS:requests -->}INF:{<!-- JS:inference -->}"
         "OV:{<!-- JS:overview -->}CLD:{<!-- JS:cloud -->}"
+        "MP:{<!-- JS:model-pools -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -64,6 +66,12 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         encoding="utf-8")
     (frags / "usage.html").write_text(
         "<div class='tab-content' id='tab-usage'>LEGACY-USAGE</div>",
+        encoding="utf-8")
+    # P2 槽位11 段3：routing（路由页 = 模型池工作台）——真实 fragment 根节为
+    # div.tab-content（非 section；岛换装后由 snippet 产出 section.tab-content
+    # 同 id 根节，router 按 id 寻址不受标签影响）。
+    (frags / "routing.html").write_text(
+        "<div class='tab-content' id='tab-routing'>LEGACY-ROUTING</div>",
         encoding="utf-8")
     # P2 槽位7：requests 壳（子导航 + switches 子页）内嵌 requests-main 占位符
     # ——父级先落位、子级后换装的嵌套契约（packs → wizard 同款）。
@@ -112,6 +120,9 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     (js / "wizard.js").write_text("window.LEGACY_WIZARD=1;", encoding="utf-8")
     (js / "settings.js").write_text("window.LEGACY_SETTINGS=1;", encoding="utf-8")
     (js / "usage.js").write_text("window.LEGACY_USAGE=1;", encoding="utf-8")
+    (js / "model-pools.js").write_text(
+        "window.LEGACY_MODEL_POOLS=1;var tabRenderers=window.tabRenderers||{};",
+        encoding="utf-8")
     (js / "requests.js").write_text(
         "window.LEGACY_REQUESTS=1;var CORRELATION_WINDOW_S=300;", encoding="utf-8")
     (js / "inference.js").write_text(
@@ -411,6 +422,41 @@ def test_usage_legacy_fallback_keeps_usage_js(tmp_path, monkeypatch):
     assert '<div id="af-island-usage"' not in html
     assert "LEGACY-USAGE" in html
     assert "window.LEGACY_USAGE=1;" in html
+
+
+def test_routing_island_view_level_swap(tmp_path, monkeypatch):
+    """P2 槽位11 段3：routing view 级岛（无 data-sub，hash #/routing）——
+    usage 同款配方：根节 tab-content（applyTab 加 .active 显页）；legacy
+    model-pools.js（2227 行）随岛退场（js_suppressed），island snippet 以
+    section.tab-content 同 id 根节替换 div 根 fragment（router 按 id 寻址）；
+    邻页照旧。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "routing.js").write_text("console.log('ISLAND-ROUTING-JS');",
+                                        encoding="utf-8")
+    monkeypatch.setattr(dashboard, "_cached_html", None)
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<section class="tab-content" id="tab-routing">' in html
+    assert 'data-sub' not in html.split('id="tab-routing"')[1].split('</section>')[0]
+    assert '<div id="af-island-routing"' in html
+    assert '<script type="module" src="/dist/islands/routing.js"></script>' in html
+    assert "LEGACY-ROUTING" not in html
+    assert "window.LEGACY_MODEL_POOLS=1;" not in html   # js_suppressed=[model-pools]
+    assert "LEGACY-STATUS-MAIN" in html   # 邻页照旧
+
+
+def test_routing_legacy_fallback_keeps_model_pools_js(tmp_path, monkeypatch):
+    """routing bundle 缺失 → 逐岛回退 legacy：路由页 div 根 fragment +
+    model-pools.js 原样（模型池管理不因岛迁移缺席而受损，strangler §5.3）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setattr(dashboard, "_cached_html", None)
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-routing"' not in html
+    assert "LEGACY-ROUTING" in html
+    assert "window.LEGACY_MODEL_POOLS=1;" in html
 
 
 def test_multi_island_six_islands_swap(tmp_path, monkeypatch):
