@@ -26,8 +26,8 @@ _cached_html: str | None = None
 # - 缺失文件 graceful 降级（warning + 占位提示），不残留占位符。
 SIX_VIEW_SHELLS = ("status", "requests", "usage", "routing", "models", "config")
 FRAGMENTS = ["status", "status-main", "requests", "usage", "routing", "models",
-             "config", "requests-main", "models-main", "anomaly", "cloud",
-             "security", "settings", "connect", "packs", "wizard"]
+             "config", "requests-main", "models-main", "cloud-models", "anomaly",
+             "cloud", "security", "settings", "connect", "packs", "wizard"]
 
 # Dashboard v2 JS 模块加载顺序（缺失文件 graceful 跳过 + warning）。
 # 后续任务逐步填充 charts/overview/inference/deploy/cloud；monitor/anomaly 已存在。
@@ -54,11 +54,16 @@ def _missing_fragment_html(name: str) -> str:
       五子页 / wizard 等）→ section.view-sub.on（子页语义对齐 + .on 强制
       可见 — 旧实现生成 div.tab-content，嵌套占位符在父壳内部且 view-sub
       未置 on，display:none 使提示永不可见）。
+    - 例外：cloud-models（P2 槽位10）是 #infCloudGroup 内内联渲染容器（非
+      子页/非六区壳）——占位降级保持 #cloudModelsList 容器 id（legacy 回退
+      时 cloud.js 的渲染根），section 包裹反而引入错误语义。
     """
     hint = (f'<p style="padding:2em;color:#9ca3af;">⚠️ Fragment {name} '
             f'加载失败，查看 iff 日志</p>')
     if name in SIX_VIEW_SHELLS:
         return (f'<div class="tab-content" id="tab-{name}">{hint}</div>')
+    if name == "cloud-models":
+        return (f'<div class="inf-card-grid" id="cloudModelsList">{hint}</div>')
     return (f'<section class="view-sub on" data-sub="{name}" '
             f'id="tab-{name}">{hint}</section>')
 
@@ -138,6 +143,22 @@ ISLANDS: dict[str, dict] = {
     # 刷新（不随视图门控）。bundle 缺失回退 legacy 原样（§5.3）。
     "status-main": {"bare": True, "bundle": "status",
                     "js_suppressed": ["overview"]},
+    # P2 槽位10：cloud（config 页云端厂商面板）+ cloud-models（models 页云端
+    # 模型组）——首个**双挂载共享 bundle**：bundle="cloud" 资源名两挂载点同
+    # 文件驱动，同一 module/document 内共享一个 QueryClient——任一侧策展动作
+    # invalidate ['cloud-providers'] 后两侧同刷（AF 岛测试行为锁定）。
+    # region A sub="cloud"（config 子页，security/anomaly 同配方）；region B
+    # **裸岛**（meta.bare 同款）——#cloudModelsList 是 #infCloudGroup 内常显
+    # 内联节点（非 data-sub/view-sub 也非 tab-content 可见性管理节，包壳即
+    # 集体隐形），fragment 拆分为 models.html 壳（#cloudModelCount 徽章表头
+    # 保留——壳接缝，岛侧命令式写）+ cloud-models.html 渲染容器。legacy
+    # cloud.js（1827 行：region A 厂商面板 + region B cloudRenderModels +
+    # inference.js cpm-toggle 委托收编）整段抑制——两岛 bundle 同名，同在或
+    # 同回退，不存在半接管态。bundle 缺失回退 legacy 原样（§5.3）。
+    "cloud": {"sub": "cloud", "bundle": "cloud",
+              "js_suppressed": ["cloud"]},
+    "cloud-models": {"bare": True, "bundle": "cloud",
+                     "js_suppressed": ["cloud"]},
 }
 
 

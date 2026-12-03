@@ -24,11 +24,12 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "<!-- FRAGMENT:status --><!-- FRAGMENT:requests --><!-- FRAGMENT:anomaly -->"
         "<!-- FRAGMENT:security --><!-- FRAGMENT:connect --><!-- FRAGMENT:packs -->"
         "<!-- FRAGMENT:settings --><!-- FRAGMENT:usage --><!-- FRAGMENT:models -->"
+        "<!-- FRAGMENT:config -->"
         "STORE:{<!-- JS:store -->}ANOM:{<!-- JS:anomaly -->}SEC:{<!-- JS:security -->}"
         "CONN:{<!-- JS:connect -->}PACKS:{<!-- JS:packs -->}"
         "DEP:{<!-- JS:deploy -->}WIZ:{<!-- JS:wizard -->}SET:{<!-- JS:settings -->}"
         "USE:{<!-- JS:usage -->}REQJ:{<!-- JS:requests -->}INF:{<!-- JS:inference -->}"
-        "OV:{<!-- JS:overview -->}"
+        "OV:{<!-- JS:overview -->}CLD:{<!-- JS:cloud -->}"
         "</body></html>", encoding="utf-8")
     frags = tmp_path / "fragments"
     frags.mkdir()
@@ -77,14 +78,28 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
     # P2 槽位8：models 壳（引擎指标条 + 云端组 + 部署入口）内嵌 models-main
     # 占位符——引擎 Tab + 引擎面板区域拆出为「裸岛」（tab-models 内常显内联
     # 内容，非 visibility 管理节，snippet 不得带 section 包裹）。
+    # P2 槽位10：云端组内再嵌 cloud-models 占位符——渲染容器 #cloudModelsList
+    # 拆出为第二个「裸岛」（#infCloudGroup 内常显内联节点，同款配方）；
+    # #cloudModelCount 徽章表头留壳（岛侧命令式写的接缝）。
     (frags / "models.html").write_text(
         "<div id='tab-models'>MONKPIS-BAR<!-- FRAGMENT:models-main -->"
-        "<section id='infCloudGroup'>LEGACY-CLOUD-GROUP</section>"
+        "<section id='infCloudGroup'>CLOUD-BADGE<!-- FRAGMENT:cloud-models --></section>"
         "<div id='infDeployCard'>LEGACY-DEPLOY-HINT</div></div>",
         encoding="utf-8")
     (frags / "models-main.html").write_text(
         "<div id='modelsTabsWrap'></div><div id='modelsEngPanels'>"
         "LEGACY-MODELS-MAIN</div>",
+        encoding="utf-8")
+    (frags / "cloud-models.html").write_text(
+        "<div id='cloudModelsList'>LEGACY-CLOUD-LIST</div>",
+        encoding="utf-8")
+    # P2 槽位10：config 壳内嵌 cloud 占位符（region A 厂商面板 = config 子页岛，
+    # data-sub=cloud；security/anomaly 同配方）。
+    (frags / "config.html").write_text(
+        "<div id='tab-config'>CONFIG-SHELL<!-- FRAGMENT:cloud --></div>",
+        encoding="utf-8")
+    (frags / "cloud.html").write_text(
+        "<section class='view-sub' data-sub='cloud'>LEGACY-CLOUD-PANEL</section>",
         encoding="utf-8")
     js = tmp_path / "js"
     js.mkdir()
@@ -103,6 +118,8 @@ def _make_legacy_dir(tmp_path: Path) -> Path:
         "window.LEGACY_INFERENCE=1;var ENGINE_LABEL={};", encoding="utf-8")
     (js / "overview.js").write_text(
         "window.LEGACY_OVERVIEW=1;var tabRenderers={};", encoding="utf-8")
+    (js / "cloud.js").write_text(
+        "window.LEGACY_CLOUD=1;var cloudRenderModels=function(){};", encoding="utf-8")
     return tmp_path
 
 
@@ -481,10 +498,12 @@ def test_models_main_island_bare_snippet_bundle_override(tmp_path, monkeypatch):
     # legacy 引擎区内容与 inference.js 内联退场（js_suppressed=["inference"]）
     assert "LEGACY-MODELS-MAIN" not in html
     assert "window.LEGACY_INFERENCE=1;" not in html
-    # 壳保留：tab-models + 引擎指标条 + 云端组 + 部署入口
+    # 壳保留：tab-models + 引擎指标条 + 云端组（表头徽章 + 渲染容器——后者是
+    # 槽位10 拆出的 cloud-models fragment，bundle 缺失独立回退 legacy）+ 部署入口
     assert "id='tab-models'" in html
     assert "MONKPIS-BAR" in html
-    assert "LEGACY-CLOUD-GROUP" in html
+    assert "CLOUD-BADGE" in html
+    assert "LEGACY-CLOUD-LIST" in html
     assert "LEGACY-DEPLOY-HINT" in html
     # 邻页照旧
     assert "LEGACY-STATUS-MAIN" in html
@@ -582,6 +601,87 @@ def test_multi_island_nine_islands_swap(tmp_path, monkeypatch):
     # 前八岛不受影响，未入库页照旧
     assert '<div id="af-island-models-main"' in html
     assert '<div id="af-island-requests-main"' in html
+    assert "window.LEGACY_STORE=1;" in html
+
+
+# ── P2 槽位10：cloud 双挂载共享 bundle ──────────────────────────────────
+
+def test_cloud_island_dual_mount_shared_bundle(tmp_path, monkeypatch):
+    """P2 槽位10：cloud（config 子页 data-sub=cloud）+ cloud-models（裸岛，
+    #infCloudGroup 内渲染容器）——首个**双挂载共享 bundle**：bundle="cloud"
+    资源名两挂载点同文件驱动（script 标签出现两次合法——module 语义下同
+    URL 只执行一次，两挂载点由同一模块实例接管）；legacy cloud.js 一份、
+    两岛各自声明 js_suppressed（bundle 同名同在或同回退，不存在半接管态）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    (islands / "cloud.js").write_text("console.log('CLOUD-ISLAND');",
+                                      encoding="utf-8")
+    (islands / "cloud.css").write_text(".af-cloud-note{}", encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    # region A：config 子页岛（view-sub + data-sub=cloud），legacy 面板退场
+    assert '<section class="view-sub" data-sub="cloud" id="tab-cloud">' in html
+    assert '<div id="af-island-cloud" class="af-island"></div>' in html
+    assert "LEGACY-CLOUD-PANEL" not in html
+    # region B：裸岛（无 section 包裹），legacy 渲染容器退场；徽章表头留壳
+    assert '<div id="af-island-cloud-models" class="af-island"></div>' in html
+    assert 'id="tab-cloud-models"' not in html
+    assert "LEGACY-CLOUD-LIST" not in html
+    assert "CLOUD-BADGE" in html
+    # 双挂载共享同一 bundle 资源（script 两处、同一 URL）
+    assert html.count('<script type="module" src="/dist/islands/cloud.js">') == 2
+    assert html.count('<link rel="stylesheet" href="/dist/islands/cloud.css">') == 2
+    # legacy cloud.js 内联退场（两岛 js_suppressed 声明一致）
+    assert "window.LEGACY_CLOUD=1;" not in html
+    # 嵌套契约：models-main 裸岛在 cloud-models 之前落位（父壳先装配）
+    assert html.find("af-island-models-main") < html.find("af-island-cloud-models")
+
+
+def test_cloud_bundle_missing_falls_back(tmp_path, monkeypatch):
+    """cloud bundle 缺失 → 逐岛回退 legacy：region A 面板 + region B 渲染
+    容器 + cloud.js 原样内联（厂商策展/云端模型组不因岛迁移缺席而受损）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-cloud"' not in html
+    assert '<div id="af-island-cloud-models"' not in html
+    assert "LEGACY-CLOUD-PANEL" in html
+    assert "LEGACY-CLOUD-LIST" in html
+    assert "window.LEGACY_CLOUD=1;" in html
+
+
+def test_cloud_models_missing_fragment_inline_placeholder(tmp_path, monkeypatch):
+    """cloud-models fragment 文件缺失 → 占位降级是**内联渲染容器**（保持
+    #cloudModelsList id——legacy cloud.js 的渲染根；不是 view-sub——它是
+    #infCloudGroup 内内联节点，section 包裹引入错误语义且丢失渲染根 id）。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    (tmp_path / "fragments" / "cloud-models.html").unlink()
+    html = dashboard.get_html()
+    assert '<div class="inf-card-grid" id="cloudModelsList">' in html
+    assert "cloudModelsList" in html
+    assert 'data-sub="cloud-models"' not in html
+
+
+def test_multi_island_eleven_islands_swap(tmp_path, monkeypatch):
+    """P2 槽位10：cloud + cloud-models（双挂载共享 bundle=cloud）加入注册表
+    ——11 岛各自装配，各 legacy JS 各自退场，未入库页照旧 legacy。"""
+    monkeypatch.setattr(dashboard, "_DASHBOARD_DIR", _make_legacy_dir(tmp_path))
+    islands = tmp_path / "dist" / "islands"
+    islands.mkdir(parents=True)
+    for name in ("security", "anomaly", "connect", "packs", "settings", "usage",
+                 "requests", "models", "status", "cloud"):
+        (islands / f"{name}.js").write_text(f"console.log('{name.upper()}');",
+                                            encoding="utf-8")
+    monkeypatch.setenv("IFF_DASHBOARD_ISLANDS", "1")
+    html = dashboard.get_html()
+    assert '<div id="af-island-cloud"' in html
+    assert '<div id="af-island-cloud-models"' in html
+    assert '<script type="module" src="/dist/islands/cloud.js">' in html
+    assert "window.LEGACY_CLOUD=1;" not in html
+    # 前九岛不受影响，未入库页照旧
+    assert '<div id="af-island-status-main"' in html
+    assert '<div id="af-island-models-main"' in html
     assert "window.LEGACY_STORE=1;" in html
 
 

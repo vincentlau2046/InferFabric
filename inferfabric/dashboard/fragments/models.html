@@ -39,9 +39,12 @@
           <span class="inf-group-title">云端模型</span>
           <span class="badge" id="cloudModelCount">0</span>
         </div>
-        <div class="inf-card-grid" id="cloudModelsList">
-          <div class="skeleton"><div class="skeleton-row"></div></div>
-        </div>
+        <!-- P2 槽位10：渲染容器 #cloudModelsList 拆分为独立 fragment（表头
+             #cloudModelCount 徽章保留在壳——岛侧命令式写的接缝）。island 模式
+             下换装为 cloud-models 裸岛挂载片段（bundle="cloud"，与 config 页
+             region A 同一 bundle/同一 QueryClient）；legacy 模式原样装配 +
+             cloud.js cloudRenderModels 渲染。 -->
+        <!-- FRAGMENT:cloud-models -->
       </section>
     </div>
 

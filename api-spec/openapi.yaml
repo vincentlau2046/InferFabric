@@ -691,6 +691,178 @@ paths:
         "401":
           $ref: '#/components/responses/Unauthorized'
 
+  # ── 云端策展三端点（P2 槽位10 岛迁移契约入库；AtlasFabric cloud 岛消费）。
+  # 错误形态：{error, detail?}（机器短语 + 人话）；指纹 CAS 冲突 409 带
+  # config_fingerprint 供刷新重试；门禁 = issue #47 零凭证 403（untrusted
+  # peer/host/origin，经 _admin 包装层），无 API-key 401 路径。
+  /admin/cloud/provider-models:
+    post:
+      tags: [Cloud Admin]
+      summary: 模型策展（enable/disable/add/remove/tag + 能力打标）
+      description: |
+        模型策展（v6.1 Phase 1；L2b 打标）。action 语义见
+        ProviderModelsRequest；每次操作 save_config() 持久化 + 刷新内存
+        注册表 + 同步计费价格表（改价后 /api/metrics 与 monitor_report
+        不再按旧价计费直至重启）。能力键校验：布尔/整数/有限数字分字段
+        400；非有限价格（NaN/Infinity）拒绝（成本字段污染防线）。
+        消费方：config 页云端面板（region A 策展面板 + 模型页 region B
+        行级开关——cloud 岛双挂载）。
+      operationId: curateCloudProviderModels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ProviderModelsRequest
+      responses:
+        "200":
+          description: 操作完成（含操作后可路由数）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ProviderModelsResponse
+        "400":
+          description: 缺参 / 非法 action / 能力键类型或有限性校验失败
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "404":
+          description: Provider 不存在，或模型不在该 Provider（remove 场景）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "500":
+          description: 策展或落盘失败（save_config 异常）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/cloud/provider-alias:
+    post:
+      tags: [Cloud Admin]
+      summary: 模型调用别名设置/移除（指纹 CAS）
+      description: |
+        语义见 ProviderAliasRequest。撞名校验集合：本地模型 served_name 与
+        name、池逻辑名、云短名、其他别名、退役别名（跨 provider 抢设已删除
+        提供方的别名拒绝；同 provider 显式重设放行——unretire 语义）。
+        409 = 指纹冲突（外部手改 YAML 或另一处编辑抢先写盘），响应带当前
+        指纹；400 = model_not_routable / alias_conflict / invalid_field。
+      operationId: setCloudProviderAlias
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ProviderAliasRequest
+      responses:
+        "200":
+          description: 设置/移除完成（含新指纹）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ProviderAliasResponse
+        "400":
+          description: model 不在可路由集 / 别名撞名 / 字段缺失
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "404":
+          description: Provider 不存在
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "409":
+          description: 指纹 CAS 冲突（响应带当前 config_fingerprint）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/CloudConfigConflictResponse
+        "500":
+          description: 落盘失败（内存以编辑前快照回滚）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/cloud/provider-update:
+    post:
+      tags: [Cloud Admin]
+      summary: Provider 原地编辑（指纹 CAS + 凭证门禁 + 生成探针）
+      description: |
+        语义见 ProviderUpdateRequest。CAS 对磁盘现算指纹（缓存≠磁盘先
+        reload 拉入外部修改再判定——绝不以旧内存视图覆盖磁盘上的新设置）。
+        凭证门禁：换域 + keep → 400 destination_key_unconfirmed；外部托管
+        Key → 400 external_key_managed；api_key/base 变更 → 拟应用值发
+        1-token 真实生成探针（超时 60s），任一协议失败 → 400 probe_failed
+        零写入。放行后 save_config() 成功才写 secrets.env 并覆盖 env 注入
+        残留；500 落盘失败时内存以编辑前快照回滚、env 同步还原。
+      operationId: updateCloudProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ProviderUpdateRequest
+      responses:
+        "200":
+          description: 更新完成（含新指纹）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ProviderUpdateResponse
+        "400":
+          description: >-
+            字段校验失败（invalid_field / invalid_key_action /
+            api_key_required）/ 凭证门禁（destination_key_unconfirmed /
+            external_key_managed）/ 探针目标缺失（probe_target_missing——
+            无 probe_model 且该 Provider 无已启用模型）/ 生成探针失败
+            （probe_failed，零写入）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "404":
+          description: Provider 不存在（provider_not_found）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "409":
+          description: 指纹 CAS 冲突（响应带当前 config_fingerprint）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/CloudConfigConflictResponse
+        "500":
+          description: 落盘失败（save_failed；内存回滚 + env 还原）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "403":
+          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+
   # ═══════════════════════════════════════════════════════════════
   # 2.5 Monitoring
   # ═══════════════════════════════════════════════════════════════
