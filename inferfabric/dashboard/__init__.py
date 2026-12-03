@@ -159,6 +159,12 @@ ISLANDS: dict[str, dict] = {
               "js_suppressed": ["cloud"]},
     "cloud-models": {"bare": True, "bundle": "cloud",
                      "js_suppressed": ["cloud"]},
+    # P2 槽位11 段3：routing（路由页 = 模型池工作台）——view 级岛（无 data-sub，
+    # hash #/routing，usage 同款配方）。整页换装：mpCard 骨架卡 + 内联视图切换
+    # 样式块 + mpModal 编辑器容器随岛退场（岛 bundle 自带同形样式与面板），
+    # legacy model-pools.js（2227 行）整段抑制——岛侧自持五端点轮询与 CAS 写
+    # （store 周期快照不覆盖路由域）。bundle 缺失回退 legacy 原样（§5.3）。
+    "routing": {"js_suppressed": ["model-pools"]},
 }
 
 
