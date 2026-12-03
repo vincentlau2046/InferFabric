@@ -2540,8 +2540,8 @@ paths:
 
   # ─── Admin: Logical Model Pools（模型池族契约对账 2026-12-03）────
   # 注册↔spec 0 缺口由 tests/unit/model_pool/test_openapi_contract.py 钉死。
-  # 同步 server 仅路由 GET/POST：全量更新与字段级 CAS 均用 POST 携带
-  # expected_revision（body），不使用 PUT。
+  # 模型池族仅 GET/POST（server 无 PUT 路由）：全量更新与字段级 CAS 均
+  # 用 POST 携带 expected_revision（body），不使用 PUT。
 
   /admin/model-pools:
     get:
@@ -2591,7 +2591,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: ./components/schemas.yaml#/ErrorResponse
                   - $ref: ./components/schemas.yaml#/InvalidConfigResponse
         "403":
@@ -2610,7 +2610,8 @@ paths:
       description: |
         对每池分别以 openai / anthropic 两种协议需求各跑一次选择器，
         返回 chosen/decisions 与排除原因（pool_disabled、
-        no_compatible_target、fallback_disabled）。零副作用、零出网。
+        no_ready_target、no_compatible_target、fallback_disabled）。
+        零副作用、零出网。
       operationId: getModelPoolsStatus
       responses:
         "200":
@@ -2754,7 +2755,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: ./components/schemas.yaml#/ErrorResponse
                   - $ref: ./components/schemas.yaml#/InvalidConfigResponse
         "403":
@@ -2794,7 +2795,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: ./components/schemas.yaml#/ErrorResponse
                   - $ref: ./components/schemas.yaml#/InvalidConfigResponse
         "403":
@@ -2839,7 +2840,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: ./components/schemas.yaml#/ErrorResponse
                   - $ref: ./components/schemas.yaml#/InvalidConfigResponse
         "403":

@@ -2409,8 +2409,8 @@ ModelPoolsUpdateRequest:
       description: CAS 基点 = 同代 GET 的 revision；不匹配报 409 revision_conflict
   description: |
     完整池配置 dict（与 GET 的 raw 同构）+ expected_revision。服务端整份
-    重解析后原子落盘（内存与磁盘不落半份配置）；HTTP 动作用 POST（同步
-    server 仅路由 GET/POST，不使用 PUT）。
+    重解析后原子落盘（内存与磁盘不落半份配置）；HTTP 动作用 POST
+    （模型池族仅 GET/POST，server 无 PUT 路由，不使用 PUT）。
 
 ModelPoolsMutationResult:
   type: object
@@ -2482,7 +2482,7 @@ PoolSelectionView:
       description: 入选候选 id；无可用候选时 null
     error:
       type: [string, "null"]
-      description: 排除说明（pool_disabled / no_compatible_target / fallback_disabled）
+      description: 排除说明（pool_disabled / no_ready_target / no_compatible_target / fallback_disabled）
     decisions:
       type: array
       items:
@@ -2654,7 +2654,9 @@ PoolRuntimeCandidate:
       description: 冷却/隔离剩余（null = 不在冷却）
       properties:
         remaining_s: { type: number }
-        reason: { type: string }
+        reason:
+          type: [string, "null"]
+          description: 既有调用未带原因时为 null（CooldownStore 契约 str|None）
         probing:
           type: boolean
           description: 半开探测在途
@@ -2715,4 +2717,6 @@ PoolEvent:
       description: 事件类型（冷却进入/恢复、半开探测结果等）
     candidate_id: { type: string }
     target: { type: string }
-    reason: { type: string }
+    reason:
+      type: [string, "null"]
+      description: 既有事件未带原因时为 null（CooldownStore 契约 str|None）

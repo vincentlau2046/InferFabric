@@ -7,8 +7,9 @@ admin.py 的 snapshot_and_raw() 实际返回配置对象或 null。本测试钉�
 
   1. _GET_ROUTES/_POST_ROUTES 中每个 /admin/model-pools* 路由在 spec 都
      有对应 operation，反之亦然（0 缺口，防再次漂移）；
-  2. spec 不得为模型池族声明 PUT（同步 server 仅路由 GET/POST，更新走
-     POST 携带 expected_revision — handler.py POST_ROUTES 注释同源）；
+  2. spec 不得为模型池族声明 PUT（模型池族仅 GET/POST；server 无 PUT
+     路由，更新走 POST 携带 expected_revision — handler.py POST_ROUTES
+     注释同源）；
   3. raw 的 schema 类型 = object|null（admin.py 实况，非 string）；
   4. 每个模型池 operation 都文档化 200 与 403（_admin 门禁对 /admin/*
      恒在 — issue #47 零凭证语义）。
@@ -97,3 +98,49 @@ def test_every_model_pool_operation_documents_200_and_403():
             assert "200" in responses, f"{method.upper()} {path} 缺 200 文档"
             assert "403" in responses, (
                 f"{method.upper()} {path} 缺 403 文档（_admin 门禁对 /admin/* 恒在）")
+
+
+def test_delete_routes_hold_no_model_pool_paths():
+    """模型池族只存在于 GET/POST 路由表；DELETE 表出现即漂移（评审 #4）。"""
+    from inferfabric.proxy.handler import _DELETE_ROUTES
+
+    leaked = [p for p in _DELETE_ROUTES if _is_model_pool_path(p)]
+    assert leaked == [], f"DELETE 路由表出现模型池路径: {leaked}"
+
+
+def _iter_refs(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "$ref" and isinstance(value, str):
+                yield value
+            else:
+                yield from _iter_refs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _iter_refs(value)
+
+
+def test_all_refs_resolve():
+    """spec 与 schemas 的全部 $ref 必须可解析（评审 #4：此前仅人工脚本验证）。
+
+    openapi.yaml 树内只允许两种形态：跨文件 ./components/schemas.yaml#/X
+    与本文件 #/components/responses/X；schemas.yaml 只允许本文件 #/X。
+    """
+    from inferfabric.api_spec import get_openapi_spec
+
+    spec = get_openapi_spec()
+    schemas = yaml.safe_load(
+        (REPO / "api-spec" / "components" / "schemas.yaml")
+        .read_text(encoding="utf-8"))
+    responses = (spec.get("components") or {}).get("responses") or {}
+    for ref in _iter_refs(spec):
+        if ref.startswith("./components/schemas.yaml#/"):
+            assert ref.split("#/", 1)[1] in schemas, f"悬空 schema 引用: {ref}"
+        elif ref.startswith("#/components/responses/"):
+            name = ref.split("#/components/responses/", 1)[1]
+            assert name in responses, f"悬空 responses 引用: {ref}"
+        else:
+            raise AssertionError(f"未识别的 $ref 形态: {ref}")
+    for ref in _iter_refs(schemas):
+        assert ref.startswith("#/") and ref.split("#/", 1)[1] in schemas, (
+            f"schemas.yaml 悬空/异形引用: {ref}")
