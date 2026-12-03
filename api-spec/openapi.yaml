@@ -831,7 +831,9 @@ paths:
           description: >-
             字段校验失败（invalid_field / invalid_key_action /
             api_key_required）/ 凭证门禁（destination_key_unconfirmed /
-            external_key_managed）/ 生成探针失败（probe_failed，零写入）
+            external_key_managed）/ 探针目标缺失（probe_target_missing——
+            无 probe_model 且该 Provider 无已启用模型）/ 生成探针失败
+            （probe_failed，零写入）
           content:
             application/json:
               schema:

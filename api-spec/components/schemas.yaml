@@ -637,6 +637,11 @@ ProviderUpdateRequest:
       description: CAS 期望指纹——与磁盘现算指纹不一致 → 409（响应带当前指纹）
     display_name:
       type: string
+    enabled:
+      type: boolean
+      description: >-
+        启用/停用该 Provider（缺省不改）。凭证门禁看拟应用值——停用提供方
+        「启用+换 Key」同样必须探针；当前已启用仍探（验证通过的新值留档）。
     timeout:
       type: integer
       description: 请求超时（秒）；整数校验前置（类型错误 400 字段级）
