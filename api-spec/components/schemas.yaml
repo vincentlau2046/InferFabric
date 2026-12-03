@@ -2322,7 +2322,7 @@ ModelPoolsView:
   properties:
     revision:
       type: integer
-      description: 池配置修订号（PUT expected_revision 基点；与 raw 同代返回）
+      description: 池配置修订号（POST 更新时作 expected_revision 基点；与 raw 同代返回）
     pools:
       type: object
       additionalProperties:
@@ -2334,8 +2334,12 @@ ModelPoolsView:
       type: [string, "null"]
       description: 磁盘存量载入失败说明（容忍载入时非 null）
     raw:
-      type: string
-      description: YAML 原文（编辑器读-改-写基底，防丢数据）
+      type: [object, "null"]
+      description: |
+        池配置对象（YAML 解析产物；未配置池 configured=false 时 null）。
+        编辑器读-改-写基底，防丢数据 — GET 视图有损（悬空候选剔除、
+        declared_protocols 不回传），禁止以视图重建配置回写。单锁与
+        revision 同代返回（admin.py snapshot_and_raw）。
 
 ModelPoolView:
   type: object
@@ -2391,3 +2395,324 @@ ModelPoolCandidateView:
       type: object
       additionalProperties: { type: string }
       description: 协议 → 证据状态（observed/declared/…）
+
+# ─── 模型池管理 API（槽位11契约对账，2026-12-03；注册↔spec 0 缺口
+# 由 tests/unit/model_pool/test_openapi_contract.py 钉死）──────────
+
+ModelPoolsUpdateRequest:
+  type: object
+  required: [expected_revision]
+  additionalProperties: true
+  properties:
+    expected_revision:
+      type: integer
+      description: CAS 基点 = 同代 GET 的 revision；不匹配报 409 revision_conflict
+  description: |
+    完整池配置 dict（与 GET 的 raw 同构）+ expected_revision。服务端整份
+    重解析后原子落盘（内存与磁盘不落半份配置）；HTTP 动作用 POST（同步
+    server 仅路由 GET/POST，不使用 PUT）。
+
+ModelPoolsMutationResult:
+  type: object
+  required: [status, revision]
+  properties:
+    status:
+      type: string
+      enum: [updated]
+    revision:
+      type: integer
+      description: 更新后的新修订号
+
+ModelPoolsToggleResult:
+  type: object
+  required: [status, revision, pool, enabled]
+  properties:
+    status: { type: string, enum: [updated] }
+    revision: { type: integer }
+    pool: { type: string }
+    enabled: { type: boolean }
+
+ModelPoolsStrategyResult:
+  type: object
+  required: [status, revision, pool, strategy]
+  properties:
+    status: { type: string, enum: [updated] }
+    revision: { type: integer }
+    pool: { type: string }
+    strategy:
+      type: string
+      enum: [priority_failover, first_only]
+
+ModelPoolsValidateResult:
+  type: object
+  required: [valid, issues]
+  properties:
+    valid: { type: boolean }
+    issues:
+      type: array
+      items: { type: string }
+
+InvalidConfigResponse:
+  type: object
+  required: [error, status, issues]
+  properties:
+    error: { type: string }
+    status: { type: string, enum: [invalid_config] }
+    issues:
+      type: array
+      items: { type: string }
+      description: 逐条静态校验问题（服务端整份重解析报错切分）
+
+RevisionConflictResponse:
+  type: object
+  required: [error, status, current_revision]
+  properties:
+    error: { type: string }
+    status: { type: string, enum: [revision_conflict] }
+    current_revision:
+      type: integer
+      description: 服务端当前修订号；重拉 raw+revision 后重试
+
+PoolSelectionView:
+  type: object
+  required: [chosen, error, decisions]
+  properties:
+    chosen:
+      type: [string, "null"]
+      description: 入选候选 id；无可用候选时 null
+    error:
+      type: [string, "null"]
+      description: 排除说明（pool_disabled / no_compatible_target / fallback_disabled）
+    decisions:
+      type: array
+      items:
+        type: object
+        required: [id, included, reason]
+        properties:
+          id: { type: string }
+          included: { type: boolean }
+          reason: { type: string }
+
+ModelPoolsStatusView:
+  type: object
+  required: [revision, pools]
+  properties:
+    revision: { type: integer }
+    pools:
+      type: object
+      additionalProperties:
+        type: object
+        required: [enabled, issues, protocols]
+        properties:
+          enabled: { type: boolean }
+          issues:
+            type: array
+            items: { type: string }
+          protocols:
+            type: object
+            required: [openai, anthropic]
+            properties:
+              openai: { $ref: "#/PoolSelectionView" }
+              anthropic: { $ref: "#/PoolSelectionView" }
+
+ModelPoolsDryRunRequest:
+  type: object
+  required: [pool]
+  properties:
+    pool: { type: string }
+    protocol:
+      type: string
+      enum: [openai, anthropic]
+      default: openai
+    vision:
+      type: boolean
+      default: false
+      description: 7.9.0 起 vision 是唯一请求感知维度
+    config:
+      type: object
+      additionalProperties: true
+      description: |
+        可选完整池配置（预览编辑态而非已发布快照）；非法报 400
+        invalid_config，池名不存在报 404 unknown_pool
+
+ModelPoolsDryRunResult:
+  allOf:
+    - $ref: "#/PoolSelectionView"
+    - type: object
+      required: [pool, protocol]
+      properties:
+        pool: { type: string }
+        protocol: { type: string, enum: [openai, anthropic] }
+
+ModelPoolsToggleRequest:
+  type: object
+  required: [pool, enabled, expected_revision]
+  properties:
+    pool: { type: string, minLength: 1 }
+    enabled: { type: boolean }
+    expected_revision:
+      type: integer
+      description: CAS 基点；409 时重拉后重试
+
+ModelPoolsStrategyRequest:
+  type: object
+  required: [pool, strategy, expected_revision]
+  properties:
+    pool: { type: string, minLength: 1 }
+    strategy: { type: string, enum: [priority_failover, first_only] }
+    expected_revision:
+      type: integer
+      description: CAS 基点；409 时重拉后重试
+
+ModelPoolsCatalog:
+  type: object
+  required: [local, cloud]
+  properties:
+    local:
+      type: array
+      items:
+        $ref: "#/CatalogLocalEntry"
+    cloud:
+      type: array
+      items:
+        $ref: "#/CatalogCloudEntry"
+
+CatalogLocalEntry:
+  type: object
+  required: [name, active, engine, protocols, vision]
+  properties:
+    name:
+      type: string
+      description: served_name（池候选引用名；dispatch 评审 #15）
+    active: { type: boolean }
+    engine: { type: string }
+    modality:
+      type: [string, "null"]
+      description: 保留供编辑器提示展示（能力判定以 vision 为准）
+    context_window: { type: [integer, "null"] }
+    protocols:
+      type: array
+      items: { type: string, enum: [openai, anthropic] }
+      description: 引擎声明协议（declared 态，非探测结论）
+    vision:
+      type: boolean
+      description: models.d model_type=vl（能力归模型，7.9.0）
+
+CatalogCloudEntry:
+  type: object
+  required: [provider, model_id, protocols, vision, active]
+  properties:
+    provider: { type: string }
+    model_id: { type: string }
+    protocols:
+      type: array
+      items: { type: string, enum: [openai, anthropic] }
+      description: 来自发现结果（openai/anthropic available）
+    vision:
+      type: boolean
+      description: supports_vision is True 才为 true（必须显式声明）
+    active:
+      type: boolean
+      description: 恒 true（在 cloud_models = 已发现即可路由）
+    context_window: { type: [integer, "null"] }
+
+ModelPoolsRuntimeView:
+  type: object
+  required: [revision, pools]
+  properties:
+    revision: { type: integer }
+    pools:
+      type: object
+      description: registry 未配置时为空对象（200，不 500）
+      additionalProperties:
+        type: object
+        required: [candidates]
+        properties:
+          candidates:
+            type: array
+            items:
+              $ref: "#/PoolRuntimeCandidate"
+
+PoolRuntimeCandidate:
+  type: object
+  required: [id, kind, target, fingerprint, active, vision, cooling, last_attempt]
+  properties:
+    id: { type: string }
+    kind: { type: string, enum: [local, cloud] }
+    target:
+      type: string
+      description: local = model_name；cloud = provider/model_id
+    fingerprint:
+      type: string
+      description: 端点指纹（冷却/事件环的关联键）
+    active:
+      type: boolean
+      description: 本地 = 已启动；云 = 已发现
+    vision: { type: boolean }
+    cooling:
+      type: [object, "null"]
+      description: 冷却/隔离剩余（null = 不在冷却）
+      properties:
+        remaining_s: { type: number }
+        reason: { type: string }
+        probing:
+          type: boolean
+          description: 半开探测在途
+    last_attempt:
+      type: [object, "null"]
+      description: 最近一次真实传输尝试（null = 无记录）
+      properties:
+        ok: { type: boolean }
+        status:
+          type: [integer, "null"]
+          description: 上游 HTTP 状态；未收到上游状态（连接失败/未提交即失败）时 null
+        age_s: { type: number }
+
+ModelPoolsLatencyView:
+  type: object
+  required: [pools]
+  properties:
+    pools:
+      type: object
+      description: 池 → 候选 → 延迟环；每候选最近 20 点，新在后；未挂 history 时空对象
+      additionalProperties:
+        type: object
+        additionalProperties:
+          type: array
+          items:
+            $ref: "#/PoolLatencySample"
+
+PoolLatencySample:
+  type: object
+  required: [age_s, wall_ts, ttft_ms, total_ms]
+  description: 成功且含 TTFT 的请求旁录样本（age_s/wall_ts 同源）
+  properties:
+    age_s: { type: number }
+    wall_ts: { type: number }
+    ttft_ms: { type: number }
+    total_ms: { type: number }
+
+ModelPoolsEventsView:
+  type: object
+  required: [pools]
+  properties:
+    pools:
+      type: object
+      description: 池 → 事件列表；每池最近 50 条，新在后；孤儿指纹丢弃
+      additionalProperties:
+        type: array
+        items:
+          $ref: "#/PoolEvent"
+
+PoolEvent:
+  type: object
+  required: [age_s, wall_ts, type, candidate_id, target, reason]
+  properties:
+    age_s: { type: number }
+    wall_ts: { type: number }
+    type:
+      type: string
+      description: 事件类型（冷却进入/恢复、半开探测结果等）
+    candidate_id: { type: string }
+    target: { type: string }
+    reason: { type: string }
