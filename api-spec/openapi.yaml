@@ -2538,6 +2538,11 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/TuneApplyResponse
 
+  # ─── Admin: Logical Model Pools（模型池族契约对账 2026-12-03）────
+  # 注册↔spec 0 缺口由 tests/unit/model_pool/test_openapi_contract.py 钉死。
+  # 模型池族仅 GET/POST（server 无 PUT 路由）：全量更新与字段级 CAS 均
+  # 用 POST 携带 expected_revision（body），不使用 PUT。
+
   /admin/model-pools:
     get:
       tags: [Dashboard]
@@ -2546,8 +2551,8 @@ paths:
         pools → candidates[{kind,target,priority}] 是模型页「在池」提示与
         路由页编辑器的数据源（kind=local 的 target=model_name 进模型页
         索引；kind=cloud 的 target=provider/model_id 进云端卡提示）。
-        raw 为 YAML 原文（编辑器读-改-写基底，防丢数据）；revision 与
-        raw 同代返回（PUT 时作 expected_revision 基点）。
+        raw 为配置对象（编辑器读-改-写基底，防丢数据）；revision 与
+        raw 同代返回（POST 更新时作 expected_revision 基点）。
       operationId: getModelPools
       responses:
         "200":
@@ -2557,11 +2562,301 @@ paths:
               schema:
                 $ref: ./components/schemas.yaml#/ModelPoolsView
         "403":
-          description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
+          $ref: '#/components/responses/AdminForbidden'
+    post:
+      tags: [Dashboard]
+      summary: 池配置原子全量更新（服务端 CAS；POST 非 PUT）
+      description: |
+        body = 完整池配置（与 GET 的 raw 同构）+ expected_revision。
+        服务端整份重解析后原子落盘，内存与磁盘都不落半份配置；非法配置
+        400 invalid_config（issues 逐条），修订冲突 409 revision_conflict
+        （携 current_revision，重拉后重试）。编辑基底必须是同代 GET 的
+        raw + revision — GET 视图有损，禁止以视图重建配置回写。
+      operationId: updateModelPools
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ModelPoolsUpdateRequest
+      responses:
+        "200":
+          description: 更新成功（返回新修订号）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsMutationResult
+        "400":
+          description: expected_revision 缺失/非 int（bad_request）或配置非法（invalid_config + issues）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: ./components/schemas.yaml#/ErrorResponse
+                  - $ref: ./components/schemas.yaml#/InvalidConfigResponse
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+        "409":
+          description: 修订冲突（expected_revision 过期）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/RevisionConflictResponse
+
+  /admin/model-pools/status:
+    get:
+      tags: [Dashboard]
+      summary: 每池双协议当前选择视图（只读）
+      description: |
+        对每池分别以 openai / anthropic 两种协议需求各跑一次选择器，
+        返回 chosen/decisions 与排除原因（pool_disabled、
+        no_ready_target、no_compatible_target、fallback_disabled）。
+        零副作用、零出网。
+      operationId: getModelPoolsStatus
+      responses:
+        "200":
+          description: 双协议选择视图
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsStatusView
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+
+  /admin/model-pools/runtime:
+    get:
+      tags: [Dashboard]
+      summary: 每池每候选运行态（只读，前端 5s 轮询源）
+      description: |
+        active（本地=已启动/云=已发现）、cooling（冷却/隔离剩余与原因、
+        半开探测在途）、last_attempt（最近一次真实传输尝试）。
+        registry 未配置时返回空 pools（200，不 500）。
+      operationId: getModelPoolsRuntime
+      responses:
+        "200":
+          description: 运行态视图
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsRuntimeView
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+
+  /admin/model-pools/catalog:
+    get:
+      tags: [Dashboard]
+      summary: 池候选目录（只读，运营视图唯一候选元数据总线）
+      description: |
+        local = llm/vl 模型（条目名 = served_name；能力归模型：
+        vision = model_type 是 vl），cloud = routable 云模型
+        （provider/model_id 前缀键；含 / 的 model_id 不做键拆分）。
+        protocols 为声明态（云来自发现结果、本地按引擎映射），非探测
+        结论。目录降级不阻塞页面（list_models 失败 → 空列表 200）。
+      operationId: getModelPoolsCatalog
+      responses:
+        "200":
+          description: 候选目录
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsCatalog
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+
+  /admin/model-pools/latency:
+    get:
+      tags: [Dashboard]
+      summary: 每池每候选延迟环（只读）
+      description: |
+        数据源 PoolHistory（成功且含 TTFT 的请求旁录）；每候选最近
+        20 点，新在后。未挂 history（旧实例/测试）→ 空 pools（200，
+        不 500）。
+      operationId: getModelPoolsLatency
+      responses:
+        "200":
+          description: 延迟环视图
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsLatencyView
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+
+  /admin/model-pools/events:
+    get:
+      tags: [Dashboard]
+      summary: 每池事件时间线（只读）
+      description: |
+        数据源 CooldownStore 事件环；孤儿指纹（候选已不在任何池配置）
+        丢弃；每池最近 50 条，新在后。
+      operationId: getModelPoolsEvents
+      responses:
+        "200":
+          description: 事件时间线视图
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsEventsView
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+
+  /admin/model-pools/validate:
+    post:
+      tags: [Dashboard]
+      summary: 池配置静态校验（零出网、零副作用）
+      description: |
+        body 为完整池配置 dict（与 raw 同构，不带 expected_revision）。
+        纯静态校验：不查运行时、不出网、不改状态；无论 valid 与否都
+        200 返回 issues 列表。
+      operationId: validateModelPools
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: 完整池配置 dict（与 GET 的 raw 同构）
+      responses:
+        "200":
+          description: 校验结果（valid=false 时 issues 逐条）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsValidateResult
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+
+  /admin/model-pools/dry-run:
+    post:
+      tags: [Dashboard]
+      summary: 选择预览（编辑态 dry-run，零副作用）
+      description: |
+        给定池名 + 协议/视觉需求 → 选择/排除原因。可选 config（完整池
+        配置）预览编辑后而非已发布快照；不传时按已发布快照选择。
+        protocol 限 openai|anthropic；池不存在报 404 unknown_pool
+        （含 config 合法但池名未知的情况）。
+      operationId: dryRunModelPools
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ModelPoolsDryRunRequest
+      responses:
+        "200":
+          description: 选择/排除明细
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsDryRunResult
+        "400":
+          description: protocol 非法（bad_request）或 config 非法（invalid_config + issues）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: ./components/schemas.yaml#/ErrorResponse
+                  - $ref: ./components/schemas.yaml#/InvalidConfigResponse
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+        "404":
+          description: 未知池（unknown_pool）
           content:
             application/json:
               schema:
                 $ref: ./components/schemas.yaml#/ErrorResponse
+
+  /admin/model-pools/toggle:
+    post:
+      tags: [Dashboard]
+      summary: 单池 enabled 原子开关（服务端字段级 CAS）
+      description: |
+        服务端字段级修改，非客户端读-改-写（GET 视图有损，经视图重建
+        配置会丢数据）。expected_revision CAS；409 时重拉后重试；未知池
+        404 unknown_pool；无效配置 400 invalid_config（整份重解析，
+        内存与磁盘不落半份）。
+      operationId: toggleModelPool
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ModelPoolsToggleRequest
+      responses:
+        "200":
+          description: 开关成功（返回新修订号与最终态）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsToggleResult
+        "400":
+          description: 参数缺失/类型错（bad_request）或整份重解析失败（invalid_config + issues）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: ./components/schemas.yaml#/ErrorResponse
+                  - $ref: ./components/schemas.yaml#/InvalidConfigResponse
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+        "404":
+          description: 未知池（unknown_pool）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "409":
+          description: 修订冲突（expected_revision 过期）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/RevisionConflictResponse
+
+  /admin/model-pools/strategy:
+    post:
+      tags: [Dashboard]
+      summary: 单池回退策略开关（服务端字段级 CAS，WS2）
+      description: |
+        body {pool, strategy: priority_failover|first_only,
+        expected_revision}。与 toggle 同一 CAS 字段级路径；无效策略经
+        整份重解析报 400 invalid_config（内存与磁盘都不落半份配置）。
+      operationId: setModelPoolStrategy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./components/schemas.yaml#/ModelPoolsStrategyRequest
+      responses:
+        "200":
+          description: 策略更新成功（返回新修订号与最终态）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ModelPoolsStrategyResult
+        "400":
+          description: 参数缺失/类型错（bad_request）或整份重解析失败（invalid_config + issues）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: ./components/schemas.yaml#/ErrorResponse
+                  - $ref: ./components/schemas.yaml#/InvalidConfigResponse
+        "403":
+          $ref: '#/components/responses/AdminForbidden'
+        "404":
+          description: 未知池（unknown_pool）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "409":
+          description: 修订冲突（expected_revision 过期）
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/RevisionConflictResponse
 
   # ═══════════════════════════════════════════════════════════════
   # AtlasFabric island 静态资源（P1b 接缝：legacy 壳 + React 岛）
@@ -2598,6 +2893,13 @@ components:
   responses:
     BadRequest:
       description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: ./components/schemas.yaml#/ErrorResponse
+
+    AdminForbidden:
+      description: "对端/Host/Origin 门禁拒绝（issue #47 零凭证——untrusted peer/host/origin；无 API-key 401 路径）"
       content:
         application/json:
           schema:
