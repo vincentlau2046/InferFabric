@@ -115,6 +115,15 @@ presets:
         supports_tools: true
         supports_vision: true
 
+  huawei-api:
+    display_name: "华为云 MaaS"
+    icon: "🔴"
+    # 端点与模型清单属用户配置（见 docs/cloud-provider-template-huawei-api.md），
+    # 公开仓不入私有值：openai_base 留空，由用户在本机状态配置填写。
+    openai_base: ""
+    env_var: "IFF_HUAWEI_API_KEY"
+    discovery: false
+
   custom:
     display_name: "自定义 / 中转站"
     icon: "🔗"
