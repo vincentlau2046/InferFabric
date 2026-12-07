@@ -410,6 +410,13 @@ CloudDiscoverResponse:
             type: boolean
           anthropic:
             type: boolean
+          anthropic_access:
+            type: boolean
+            description: >-
+              Model-level Anthropic access switch (release/7.12.48). Default
+              true; explicit false refuses /v1/messages with 501. When true on
+              an openai-only provider, the gateway converts Anthropic↔OpenAI
+              (conversion bridge); with anthropic_base it forwards directly.
           discovered_at:
             type: integer
 

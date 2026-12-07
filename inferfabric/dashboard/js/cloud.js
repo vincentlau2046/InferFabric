@@ -766,6 +766,7 @@
     }
     var visionOn = spec.supports_vision === true;   // false（显式排除）与 null 同渲染
     var visionExcluded = spec.supports_vision === false;
+    var anthOn = !(spec && spec.anthropic === false);   // Anthropic 接入：缺省开；显式 false 关
     var rows = _ATTRS_INT_KEYS.concat(_ATTRS_PRICE_KEYS).map(function (k) {
       var v = spec[k];
       return '<div class="if-form-row">' +
@@ -781,6 +782,7 @@
           '<div class="if-modal-body">' +
             '<p class="if-field-hint">留空且原值存在 = 保存时清除该属性；0 按数字 0 保存。只提交有变更的字段，其余保留。</p>' +
             '<label class="cpm-cap"><input type="checkbox" id="cpAttrs-vision"' + (visionOn ? ' checked' : '') + '> 视觉（supports_vision）</label>' +
+            '<label class="cpm-cap"><input type="checkbox" id="cpAttrs-anthropic"' + (anthOn ? ' checked' : '') + '> Anthropic 接入（Claude Code，缺省开）</label>' +
             (visionExcluded
               ? '<p class="if-field-hint">该模型有显式排除约束（手编 YAML 设置）— 不改动则保留</p>'
               : '') +
@@ -817,6 +819,11 @@
     var origVision = !!(spec && spec.supports_vision === true);
     if (visEl && !!visEl.checked !== origVision) {
       changes.supports_vision = !!visEl.checked;   // true=打标 / false=解除打标
+    }
+    var anthEl = document.getElementById('cpAttrs-anthropic');
+    var origAnth = !(spec && spec.anthropic === false);
+    if (anthEl && !!anthEl.checked !== origAnth) {
+      changes.anthropic = !!anthEl.checked;   // true=回缺省（后端删键）/ false=持久关闭
     }
     _ATTRS_INT_KEYS.concat(_ATTRS_PRICE_KEYS).forEach(function (k) {
       var el = document.getElementById('cpAttrs-' + k);

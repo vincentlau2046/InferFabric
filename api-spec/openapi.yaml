@@ -132,6 +132,10 @@ paths:
         1. If `model` field matches an active local model → route to its port
         2. If model is known but not active → auto-switch (if AUTO_SWITCH enabled)
         3. Cloud Discovery `resolve_route()` match → cloud provider
+           (release/7.12.48 three-way: direct forward when the provider has
+           `anthropic_base`; Anthropic→OpenAI conversion bridge when the
+           upstream is openai-only and the model's Anthropic access is on;
+           explicit 501 when access is disabled or no endpoint exists)
         4. Fallback to first active LLM, then 503
         
         **Note**: Baidu-specific fallback removed in v5.5.0.
@@ -155,6 +159,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "409":
           description: Switch already in progress
+          content:
+            application/json:
+              schema:
+                $ref: ./components/schemas.yaml#/ErrorResponse
+        "501":
+          description: Cloud model cannot serve Anthropic protocol — model-level
+            Anthropic access disabled, or provider has no upstream endpoint.
+            Body carries `error` + actionable `hint`; no silent conversion.
           content:
             application/json:
               schema:

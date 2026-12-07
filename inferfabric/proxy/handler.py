@@ -2926,6 +2926,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     "provider": m.provider,
                     "openai": m.openai_available,
                     "anthropic": m.anthropic_available,
+                    "anthropic_access": m.anthropic_access,
                     "discovered_at": m.discovered_at,
                 }
                 for m in unique
@@ -3665,6 +3666,9 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     # cross-review I-1：bool() 塌缩会让前端无法区分两者）
                     "model_specs": [
                         {"id": mid, "manual": not bool(spec),
+                         # Anthropic 接入开关（release/7.12.48）：回填源恒 bool
+                         # （缺省开；显式 false 才关）—— 属性浮窗 checkbox 源
+                         "anthropic": bool((spec or {}).get("anthropic", True)),
                          "supports_vision": (spec or {}).get("supports_vision"),
                          "supports_tools": (spec or {}).get("supports_tools"),
                          # 属性四键三态透传（None=未设置）：属性浮窗 openAttrsModal
@@ -3715,6 +3719,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 d["provider"] = cm.provider
                 d["openai_available"] = cm.openai_available
                 d["anthropic_available"] = cm.anthropic_available
+                d["anthropic_access"] = cm.anthropic_access
                 d["discovered_at"] = cm.discovered_at
                 models.append(d)
             self._send_json({
@@ -3916,6 +3921,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     self._send_json({"error": f"'{key}' must be a boolean"}, 400)
                     return
                 caps[key] = val
+        # Anthropic 接入开关（release/7.12.48）：bool；False 持久化关闭，
+        # True 回缺省（update_model_spec 删键语义）—— 非能力三态
+        if "anthropic" in data:
+            val = data["anthropic"]
+            if not isinstance(val, bool):
+                self._send_json({"error": "'anthropic' must be a boolean"}, 400)
+                return
+            caps["anthropic"] = val
         for key in ("context_window", "max_output_tokens"):
             if key in data:
                 val = data[key]
@@ -3942,9 +3955,10 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 else:
                     caps[key] = float(val)
         if action == "tag" and not caps:
-            self._send_json({"error": "tag requires at least one key: supports_vision/"
-                                      "supports_tools/context_window/max_output_tokens/"
-                                      "price_input/price_output/price_cache_hit"}, 400)
+            self._send_json({"error": "tag requires at least one key: anthropic/"
+                                      "supports_vision/supports_tools/context_window/"
+                                      "max_output_tokens/price_input/price_output/"
+                                      "price_cache_hit"}, 400)
             return
         try:
             if action == "enable":
