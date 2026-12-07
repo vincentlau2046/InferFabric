@@ -20,4 +20,4 @@
 | provider-models 写契约全量 OpenAPI 入档 | ✅ | 779bf26（兑现修复轮 Ruling「顺延至 release→main 合并 PR」）：ProviderModelsRequest 增 anthropic 三态属性 + 修正生效通道 add/tag/enable + add 通道落盘差异 |
 | Mac 生产上线 + 关键功能验证 | ✅ | 2026-12-07 用户指令：deploy 树 288758a→20eda4e；launchd bootout+bootstrap（kickstart 不换载旧定义，cwd 已证 deploy 树，新 PID 49368）；/api/metrics+dashboard 200；/v1/models 15/15 云条目带 anthropic 双标志；huawei 真实上游 /v1/messages 转换 live 200（thinking+text，usage 16/77，end_turn；注：huawei 部分模型月度配额 429 credit_quota_exceeded，按模型计，网关正确包装）；/v1/chat/completions 回归 200；GPU idle 未扰动；鉴权走 security.db——进程内临时验证键（verify-71248-temp）创建→验证→revoke 硬删，token 全程不打印/落盘，剩余行数 0 |
 | release→main 合并 PR | ✅ | **PR #168**（MERGEABLE 零冲突，合并权在用户）；遗留 minor 顺延两项（openapi 预设清单 9→10 计数、cloud.js Anthropic 标签区分） |
-| 后续独立 PR：main 让位 7.12.49 | ⏳ | cloud.js fragment 冲突重放 |
+| 后续独立 PR：main 让位 7.12.49 | ✅ | **PR #169**（chore/main-yield-7.12.49，基于 fe6c7e2 stacked——先合 #168 再合 #169）：__version__→7.12.49 + README 让位占位行；import smoke 7.12.49 + infra 150 passed。原计划「cloud.js fragment 冲突重放」已由预合并 20eda4e 消化（#168 实测零冲突），无残留 |
