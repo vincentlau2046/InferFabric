@@ -87,6 +87,12 @@ class CloudModel:
     provider: str
     openai_available: bool = True
     anthropic_available: bool = False
+    # release/7.12.48: Anthropic 接入开关（接入侧，如 Claude Code）。
+    # 缺省 True（存量状态无 anthropic 键 = 开，向后兼容）；spec 显式
+    # anthropic: false 才关闭。anthropic_available 派生 =
+    # access ∧ (anthropic_base ∨ openai_base) —— 可用性与上游端点解耦：
+    # openai-only 上游由 anthropic_cloud_bridge 转换接管。
+    anthropic_access: bool = True
     discovered_at: float = 0.0
     # v4.6.0: 模型能力属性 — 对齐 OpenClaw model spec
     name: str = ""                   # 人类可读名称, e.g. "DeepSeek V4 Flash"
@@ -599,6 +605,13 @@ class CloudDiscovery:
                             # #109 N-2 兜底：绕过 handler 的直调也挡 NaN/Inf
                             raise ValueError(f"{k} must be finite, got {v!r}")
                         spec[k] = fv
+                elif k == "anthropic":
+                    # 接入开关（release/7.12.48）—— 非能力三态：false 是
+                    # 持久约束必须落盘；True = 回缺省（删键不落盘）。
+                    if v:
+                        spec.pop(k, None)
+                    else:
+                        spec[k] = False
             self._rebuild_provider_registry(provider, cfg)
         return self._routable_count(provider)
 
@@ -1080,6 +1093,11 @@ class CloudDiscovery:
             spec = cfg.model_specs.get(model.model_id.split("/")[-1])
         if not spec:
             return model
+        # Anthropic 接入开关（release/7.12.48）：缺省开；显式 false 才关闭。
+        # 可用性在此收口派生 = access ∧ (anthropic_base ∨ openai_base)
+        # （构造点传入的即「上游有可服务端点」，此处乘接入意图）。
+        model.anthropic_access = bool(spec.get("anthropic", True))
+        model.anthropic_available = model.anthropic_access and model.anthropic_available
         # 新字段
         if spec.get("name"):
             model.name = spec["name"]
@@ -1138,7 +1156,7 @@ class CloudDiscovery:
                         model_id=upstream_id,
                         provider=name,
                         openai_available=bool(cfg.openai_base),
-                        anthropic_available=bool(cfg.anthropic_base),
+                        anthropic_available=bool(cfg.anthropic_base or cfg.openai_base),
                         discovered_at=0.0,  # 0 表示未实际发现，仅配置
                     )
                     m = self._merge_model_spec(m, cfg, spec_key=mid)
@@ -1156,7 +1174,7 @@ class CloudDiscovery:
                     model_id=upstream_id,
                     provider=name,
                     openai_available=bool(cfg.openai_base),
-                    anthropic_available=bool(cfg.anthropic_base),
+                    anthropic_available=bool(cfg.anthropic_base or cfg.openai_base),
                     discovered_at=0.0,  # 0 表示未实际发现，仅配置
                 )
                 m = self._merge_model_spec(m, cfg, spec_key=mid)
@@ -1172,7 +1190,7 @@ class CloudDiscovery:
             model_id=mid,
             provider=name,
             openai_available=bool(cfg.openai_base),
-            anthropic_available=bool(cfg.anthropic_base),
+            anthropic_available=bool(cfg.anthropic_base or cfg.openai_base),
             discovered_at=0.0,  # 0 表示未实际发现，仅白名单声明
         )
 
@@ -1387,7 +1405,7 @@ class CloudDiscovery:
 
         raw_models = body.get("data") or []
         pattern = re.compile(cfg.include_pattern) if cfg.include_pattern else None
-        has_anthropic = bool(cfg.anthropic_base)
+        can_serve_anthropic = bool(cfg.anthropic_base or cfg.openai_base)
 
         results = []
         for m in raw_models:
@@ -1400,7 +1418,7 @@ class CloudDiscovery:
                 model_id=mid,
                 provider=cfg.name,
                 openai_available=True,
-                anthropic_available=has_anthropic,
+                anthropic_available=can_serve_anthropic,
                 discovered_at=time.time(),
             ))
 
