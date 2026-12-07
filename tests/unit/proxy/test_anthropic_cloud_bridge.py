@@ -39,11 +39,28 @@ class FakeResp:
         self._body = body
         self._chunks = chunks
         self.closed = False
+        self._buf = b""
 
     def read(self, n=-1):
         if self._chunks is not None:
             return self._chunks.pop(0) if self._chunks else b""
         return self._body
+
+    def readline(self, size=-1):
+        # 仿真 HTTPResponse.readline（桥的增量 SSE 解码走行驱动）。
+        # chunks 逐块出；body 模式一次性耗尽，避免旧 read() 语义死循环。
+        while b"\n" not in self._buf:
+            if self._chunks is not None:
+                chunk = self._chunks.pop(0) if self._chunks else b""
+            else:
+                chunk, self._body = self._body, b""
+            if not chunk:
+                line, self._buf = self._buf, b""
+                return line
+            self._buf += chunk
+        line, rest = self._buf.split(b"\n", 1)
+        self._buf = rest
+        return line + b"\n"
 
     def close(self):
         self.closed = True
@@ -108,7 +125,9 @@ def test_nonstream_no_usage_field(monkeypatch):
     result = bridge.forward_anthropic_via_cloud_openai(
         h, {"model": "m1", "messages": []}, _provider(), _cm())
     assert result.status == 200
-    assert result.usage == {}
+    # 终审 I8：usage 走 proxy.usage.normalize 统一口径（无 usage → 全零字典）
+    assert result.usage == {"prompt_tokens": 0, "prompt_tokens_cached": 0,
+                            "completion_tokens": 0}
 
 
 # ── 流式 ──────────────────────────────────────────────────────────────
