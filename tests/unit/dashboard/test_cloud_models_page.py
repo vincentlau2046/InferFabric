@@ -170,12 +170,22 @@ _DEEPSEEK = {"name": "deepseek", "enabled": True, "key_env_set": True,
 
 class TestFragmentPlacement:
     def test_models_fragment_hosts_cloud_group(self):
+        """P2 槽位10 拆分后：models.html 壳保留云端组表头（infCloudGroup +
+        cloudModelCount 徽章——岛侧命令式写的接缝）；渲染容器 cloudModelsList
+        拆出为独立 fragment（island 模式换装 cloud-models 裸岛挂载片段）。"""
         html = (DASHBOARD / "fragments" / "models.html").read_text(encoding="utf-8")
-        for el_id in ("infCloudGroup", "cloudModelsList", "cloudModelCount"):
+        for el_id in ("infCloudGroup", "cloudModelCount"):
             assert 'id="%s"' % el_id in html, \
                 "models.html missing cloud group id: %s" % el_id
+        assert 'id="cloudModelsList"' not in html, \
+            "渲染容器应已拆出至 fragments/cloud-models.html（槽位10）"
         # 云端组位于推理内容区内（inference.js 委托根覆盖其动作）
         assert html.find('id="infCloudGroup"') > html.find('id="tab-inference"')
+        # 拆分占位符在云端组内（装配嵌套契约：父壳先落位、子级后换装）
+        assert html.find("FRAGMENT:cloud-models") > html.find('id="infCloudGroup"')
+        sub = (DASHBOARD / "fragments" / "cloud-models.html").read_text(encoding="utf-8")
+        assert 'id="cloudModelsList"' in sub
+        assert 'id="cloudModelCount"' not in sub  # 徽章留壳，不随容器拆走
 
     def test_cloud_fragment_no_longer_hosts_model_list(self):
         html = (DASHBOARD / "fragments" / "cloud.html").read_text(encoding="utf-8")

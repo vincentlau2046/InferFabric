@@ -24,10 +24,11 @@
 
     <!-- P1a：引擎/厂商页内 Tab（inference.js 渲染进 #modelsTabsWrap；
          引擎面板动态渲染进 #modelsEngPanels，云端组为静态「云端」面板）。
-         角色（独占/共享/空闲）信息保留在模型卡（模式槽 + badge），不再纵向分组。 -->
-    <div id="modelsTabsWrap"></div>
+         角色（独占/共享/空闲）信息保留在模型卡（模式槽 + badge），不再纵向分组。
+         P2 槽位8 拆分为独立 fragment；island 模式下整段换装为 models-main
+         裸岛挂载片段（bundle="models"）；legacy 模式原样装配 + inference.js 内联。 -->
+    <!-- FRAGMENT:models-main -->
     <div id="modelsPanels">
-      <div id="modelsEngPanels"></div>
 
       <!-- 云端组（E2-B2：自配置区·云端迁入 — 模型页只管"模型"，配置区只管"连接"）。
            渲染 = cloud.js cloudRenderModels：厂商 chips（>1 厂商才出现）+ 厂商卡
@@ -38,9 +39,12 @@
           <span class="inf-group-title">云端模型</span>
           <span class="badge" id="cloudModelCount">0</span>
         </div>
-        <div class="inf-card-grid" id="cloudModelsList">
-          <div class="skeleton"><div class="skeleton-row"></div></div>
-        </div>
+        <!-- P2 槽位10：渲染容器 #cloudModelsList 拆分为独立 fragment（表头
+             #cloudModelCount 徽章保留在壳——岛侧命令式写的接缝）。island 模式
+             下换装为 cloud-models 裸岛挂载片段（bundle="cloud"，与 config 页
+             region A 同一 bundle/同一 QueryClient）；legacy 模式原样装配 +
+             cloud.js cloudRenderModels 渲染。 -->
+        <!-- FRAGMENT:cloud-models -->
       </section>
     </div>
 

@@ -204,6 +204,7 @@ SwitchResponse:
   properties:
     status:
       type: string
+      description: switched / already_active / error（受管闸拒绝等）
     model:
       type: string
     gpu_mode:
@@ -212,6 +213,25 @@ SwitchResponse:
       type: number
     results:
       type: object
+    rollback:
+      type: string
+      description: 启动失败自动回滚结果（succeeded / failed）——UI 据此报「已恢复原模型」
+    reason_code:
+      type: string
+    message:
+      type: string
+      description: "失败原文（issue #49 自解释载荷）"
+    error:
+      type: string
+      description: 失败原文（legacy 取值链 hint → error → message 的中间位；与 message 并存的历史字段）
+    kind:
+      type: string
+    hint:
+      type: string
+      description: "人话说明（issue #49；UI 优先于 message 透出）"
+    action:
+      type: string
+      description: 下一步建议（UI 以「下一步：」前缀附于 hint）
 
 StopRequest:
   type: object
@@ -297,6 +317,11 @@ ReloadConfigResponse:
     status:
       type: string
       enum: [reloaded]
+    failed:
+      type: array
+      description: "失败域原文清单（reload_all 如实回报，B2）；空缺时无失败域"
+      items:
+        type: string
 
 # ── Cloud Provider ────────────────────────────────────────────
 
@@ -503,6 +528,172 @@ CloudProviderTestResponse:
     ok:
       type: boolean
       description: true when every base URL result passed
+
+ProviderModelsRequest:
+  type: object
+  description: >-
+    模型策展（v6.1 Phase 1；L2b 打标）。能力键仅在 action=add/tag 时生效：
+    supports_vision / supports_tools 必须布尔；context_window /
+    max_output_tokens 必须整数；price_input / price_output /
+    price_cache_hit 必须有限数字（NaN/Infinity 拒绝——非有限价格会污染
+    成本字段并永久作废报告缓存）。None/空 = 清除属性（update_model_spec
+    语义）。tag 必须至少带一个能力键（否则 400 空操作）。
+  properties:
+    provider:
+      type: string
+    action:
+      type: string
+      enum: [enable, disable, add, remove, tag]
+      description: >-
+        enable 勾选发现候选（白名单 + 可路由）；disable 取消勾选（隐藏，
+        spec/manual 同名仍在 spec 侧）；add 手填模型名（复用 model_specs
+        管道，恒可路由）；remove 移除手填模型（不存在 404）；tag 能力打标
+        （写 model_specs → 重建注册表，spec 不存在则创建——打标即声明）。
+    model:
+      type: string
+    supports_vision:
+      type: boolean
+    supports_tools:
+      type: boolean
+    context_window:
+      type: integer
+      nullable: true
+    max_output_tokens:
+      type: integer
+      nullable: true
+    price_input:
+      type: number
+      nullable: true
+    price_output:
+      type: number
+      nullable: true
+    price_cache_hit:
+      type: number
+      nullable: true
+  required: [provider, action, model]
+
+ProviderModelsResponse:
+  type: object
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    provider:
+      type: string
+    model:
+      type: string
+    action:
+      type: string
+    routable_count:
+      type: integer
+      description: 操作后该 provider 的可路由模型数（注册表重建后计得）
+
+ProviderAliasRequest:
+  type: object
+  description: >-
+    模型调用别名设置/移除（指纹 CAS）。alias 非空 = 设置（该 (provider,
+    model_id) 行至多一个别名，重设即让位）；空字符串 = 移除（幂等）。
+    model_id 必须在提供方可路由集（enabled_models ∪ model_specs）内。
+    命名与本地名/池逻辑名/云短名/其他别名撞名拒绝且不写入；显式重设与
+    退役条目同名时从 retired 移除（重建同名连接不自动复活，须显式确认）。
+  properties:
+    provider:
+      type: string
+    model_id:
+      type: string
+    alias:
+      type: string
+      description: "设置值；空字符串 = 移除该 model_id 的别名（幂等）"
+    expected_config_fingerprint:
+      type: string
+      description: CAS 期望指纹——与磁盘现算指纹不一致 → 409（响应带当前指纹）
+  required: [provider, model_id, alias, expected_config_fingerprint]
+
+ProviderAliasResponse:
+  type: object
+  properties:
+    status:
+      type: string
+      enum: [updated, removed, not_set]
+      description: >-
+        updated = 已设置/重设；removed = 本次移除了既有别名；not_set =
+        移除调用但本无别名（幂等）
+    provider:
+      type: string
+    model_id:
+      type: string
+    config_fingerprint:
+      type: string
+      description: 写盘后的新指纹（下一次 CAS 调用携带此值）
+
+ProviderUpdateRequest:
+  type: object
+  description: >-
+    原地编辑（指纹 CAS + 凭证门禁）。缺省 = 不改。key_action: keep（默认）/
+    replace（需 api_key 非空）/ none（置空）。门禁：换域 + keep → 400
+    destination_key_unconfirmed（旧 Key 绝不自动发往新域）；外部托管 Key
+    不可覆盖（external_key_managed）；api_key 或任一 base 变更 → 对每个仍
+    配置 base 且 provider 启用的协议，用拟应用值发 1-token 真实生成探针
+    （公共 /models 200 不算鉴权通过；探针超时 60s）；任一失败 → 400
+    probe_failed，零写入。
+  properties:
+    name:
+      type: string
+    expected_config_fingerprint:
+      type: string
+      description: CAS 期望指纹——与磁盘现算指纹不一致 → 409（响应带当前指纹）
+    display_name:
+      type: string
+    enabled:
+      type: boolean
+      description: >-
+        启用/停用该 Provider（缺省不改）。凭证门禁看拟应用值——停用提供方
+        「启用+换 Key」同样必须探针；当前已启用仍探（验证通过的新值留档）。
+    timeout:
+      type: integer
+      description: 请求超时（秒）；整数校验前置（类型错误 400 字段级）
+    discovery_enabled:
+      type: boolean
+    discovery_interval:
+      type: integer
+    include_pattern:
+      type: string
+    openai_base:
+      type: string
+    anthropic_base:
+      type: string
+    api_key:
+      type: string
+      description: 仅可随 key_action=replace 提交（否则 400 api_key_required）
+    key_action:
+      type: string
+      enum: [keep, replace, none]
+    probe_model:
+      type: string
+      description: 可选——探针使用的模型名（缺省走 provider 已知模型）
+  required: [name, expected_config_fingerprint]
+
+ProviderUpdateResponse:
+  type: object
+  properties:
+    status:
+      type: string
+      enum: [updated]
+    config_fingerprint:
+      type: string
+      description: 写盘后的新指纹（下一次 CAS 调用携带此值）
+
+CloudConfigConflictResponse:
+  type: object
+  description: 指纹 CAS 冲突（provider-update / provider-alias 共用形态）
+  properties:
+    error:
+      type: string
+      enum: [config_conflict]
+    config_fingerprint:
+      type: string
+      description: 磁盘当前指纹——刷新表单后携带此值重试
+  required: [error, config_fingerprint]
 
 PresetsResponse:
   type: object
@@ -1050,3 +1241,1172 @@ DeviceSnapshot:
       additionalProperties:
         type: string
       description: Field -> probe name for fields that have a source this read
+
+# ── App 设置页鉴权开关（/admin/security/*，P1b 契约单一源） ──────────────
+
+SecurityKeyEntry:
+  type: object
+  required: [id, name, created_at]
+  properties:
+    id:
+      type: string
+      description: 密钥 id（吊销用）
+    name:
+      type: string
+    created_at:
+      type: string
+
+SecurityStatusResponse:
+  type: object
+  required: [active, policy, enforced, key_count, password_set, keys]
+  properties:
+    active:
+      type: boolean
+      description: 密钥存储可用（SecurityAuth 就位）
+    policy:
+      type: [string, "null"]
+      enum: [all, off, pools, null]
+      description: 新请求策略；off 是迁移宽限，不等于无需鉴权；pools 仅池化模型要求 key
+    enforced:
+      type: boolean
+      description: 实际拦截状态
+    key_count:
+      type: integer
+      description: 有效 key 数（吊销即硬删，不含已撤销）
+    password_set:
+      type: boolean
+      description: 控制台口令是否已设置（API Key 敏感操作保护）
+    keys:
+      type: array
+      items:
+        $ref: '#/SecurityKeyEntry'
+
+SecurityEnableRequest:
+  type: object
+  required: [enforce]
+  properties:
+    enforce:
+      type: boolean
+      description: true → policy all（无 key 时自动生成首个）；false → policy off（迁移宽限）
+    key_name:
+      type: string
+      description: 首个 key 的名称（默认 inferfabric-app）
+
+SecurityEnableResponse:
+  type: object
+  required: [status, policy, enforced]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    policy:
+      type: [string, "null"]
+      enum: [all, off, pools, null]
+    enforced:
+      type: boolean
+    key:
+      type: [string, "null"]
+      description: 一次性明文 key（仅 enforce=true 且此前无有效 key 时返回；库内只存摘要）
+    note:
+      type: [string, "null"]
+      description: 补充说明（如有）
+
+SecurityCreateKeyRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      description: key 名称（默认 inferfabric-app；同名含已吊销冲突 → 400）
+
+SecurityCreateKeyResponse:
+  type: object
+  required: [status, key, name]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    key:
+      type: string
+      description: 一次性明文 — 请立即复制保存，关闭后无法找回
+    name:
+      type: string
+    note:
+      type: string
+
+SecurityRevokeKeyRequest:
+  type: object
+  required: [id]
+  properties:
+    id:
+      type: string
+
+SecurityRevokeKeyResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+
+# ── 异常事件（/api/anomalies，R9 环缓冲） ──────────────────────────────
+
+AnomalyEvent:
+  type: object
+  required: [id, ts, category, severity, message]
+  properties:
+    id:
+      type: string
+      description: 事件唯一 id
+    ts:
+      type: number
+      description: 事件时间（epoch 秒，浮点）；服务端按时间倒序返回
+    category:
+      type: string
+      enum: [routing, model, auth, config, cloud]
+    severity:
+      type: string
+      enum: [info, warning, error, critical]
+    model:
+      type: [string, "null"]
+      description: 关联模型（如有）
+    message:
+      type: string
+    status_code:
+      type: [integer, "null"]
+      description: 关联 HTTP 状态码（如有）
+    possible_cause:
+      type: [string, "null"]
+    detail:
+      type: [string, "null"]
+
+AnomaliesResponse:
+  type: object
+  required: [events, count]
+  properties:
+    events:
+      type: array
+      items:
+        $ref: '#/AnomalyEvent'
+    count:
+      type: integer
+      description: 本页事件数（= events 长度）
+
+ConnectClientStatus:
+  type: object
+  description: 单个本机客户端的接入状态（inspect 快照；revision 是 CAS 乐观锁 token）
+  required: [client, state, target, revision]
+  properties:
+    client:
+      type: string
+      enum: [claude, codex]
+    state:
+      type: string
+      enum: [managed, unmanaged, missing_file, missing_directory, conflict]
+      description: |
+        managed=已托管；unmanaged=未托管（现有配置将保留）；missing_file=未创建
+        配置文件；missing_directory=客户端目录不存在（首次接入将创建）；
+        conflict=状态冲突（配置被外部修改，需人工处理后重试）
+    target:
+      type: string
+      enum: [this_gateway, other, unset, unknown]
+    revision:
+      type: string
+      description: CAS 乐观锁 token——写回必须原样带 expected_revision
+
+ConnectStatusResponse:
+  type: object
+  required: [clients]
+  properties:
+    clients:
+      type: array
+      items:
+        $ref: '#/ConnectClientStatus'
+
+ConnectApplyRequest:
+  type: object
+  description: 托管到本网关（显式确认才写入；api_key 一次性明文，服务端绝不回显）
+  required: [client, expected_revision, confirmed, key_id, api_key]
+  properties:
+    client:
+      type: string
+      enum: [claude, codex]
+    expected_revision:
+      type: string
+      description: 来自最近一次 status 的 revision（409=已变化，须重读重确认）
+    confirmed:
+      type: boolean
+      enum: [true]
+    key_id:
+      type: string
+      description: 使用已有 API 密钥的 id（明文不回显，遗失请重建）
+    api_key:
+      type: string
+      description: 该密钥的明文（仅本次写入使用）
+
+ConnectRollbackRequest:
+  type: object
+  description: 回退到写入前备份（显式确认才执行）
+  required: [client, expected_revision, confirmed]
+  properties:
+    client:
+      type: string
+      enum: [claude, codex]
+    expected_revision:
+      type: string
+    confirmed:
+      type: boolean
+      enum: [true]
+
+ConnectErrorResponse:
+  type: object
+  description: Connect 控制面错误（{error, code} 形态；409=conflict 不自动重试）
+  required: [error, code]
+  properties:
+    error:
+      type: string
+    code:
+      type: string
+      enum: [invalid_request, conflict, unavailable, io_error, invalid_key, forbidden]
+
+# ═══════════════════════════════════════════════════════════════════
+# 能力包（PK 生命周期；packs.js / AtlasFabric packs 岛共同消费）
+# ═══════════════════════════════════════════════════════════════════
+
+AffectedPool:
+  type: object
+  description: 卸载将清除的模型池候选（执行时服务端重算，预览仅供参考）
+  required: [pool]
+  properties:
+    pool:
+      type: string
+    candidate_id:
+      type: string
+      nullable: true
+    model_name:
+      type: string
+      nullable: true
+
+PacksCatalogEntry:
+  type: object
+  description: 目录条目（官方包 + 自定义包统一目录；manifest 为自由形态对象）
+  required: [pack_id, display_name, summary, tags, capability, builtin, risk_level, manifest]
+  properties:
+    pack_id:
+      type: string
+    display_name:
+      type: string
+    summary:
+      type: string
+    tags:
+      type: array
+      items: { type: string }
+    capability:
+      type: string
+      enum: [llm, vl, embedding, rerank, asr, tts, ocr]
+    builtin:
+      type: boolean
+    risk_level:
+      type: string
+    manifest:
+      type: object
+      description: 能力包 Manifest（自由形态；目录渲染不展开）
+      additionalProperties: true
+    decision:
+      type: object
+      nullable: true
+      description: 安装期准入决策快照（可选附加；渲染目录绝不探测设备）
+      additionalProperties: true
+    user_custom:
+      type: boolean
+      description: 自定义包标记（校验链未走完的失败残项也占位出现，可重试）
+
+PacksCatalogResponse:
+  type: object
+  required: [packs]
+  properties:
+    packs:
+      type: array
+      items:
+        $ref: '#/PacksCatalogEntry'
+
+PackStatusRecord:
+  type: object
+  description: |
+    装机记录。stage 全集 = preflight/staging/downloading/verifying/
+    preparing_runtime/writing_config/isolated_healthcheck/gateway_reload/
+    installed + failed + 终态 degraded/removed/available；未知值中性回退。
+    failed 行自解释（reason/kind/message/action；kind=download 可重试）。
+    无下载字节数、无百分比——消费方不得伪造进度。
+  required: [pack_id, pack_version, status, stage, sandbox_degraded, install_path, installed_at, affected_pools]
+  properties:
+    pack_id:
+      type: string
+    pack_version:
+      type: string
+    status:
+      type: string
+      description: 记录态（installed/failed/…；进行中时被实时 stage 覆盖）
+    stage:
+      type: string
+      description: 当前阶段（含终态；安装中条目实时推进）
+    error:
+      type: string
+      nullable: true
+    sandbox_degraded:
+      type: boolean
+    install_path:
+      type: string
+      nullable: true
+      description: 已装包的预设安装位置（仅 installed 态给出）
+    installed_at:
+      type: integer
+      nullable: true
+      description: Unix 秒
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+    reason:
+      type: string
+      nullable: true
+      description: "issue #49 自解释——登记过的失败原因码"
+    kind:
+      type: string
+      nullable: true
+      description: 失败类别（download 等；download 类给重试按钮）
+    message:
+      type: string
+      nullable: true
+      description: 人话失败原因（回退原文）
+    action:
+      type: string
+      nullable: true
+      description: 建议下一步动作
+
+PacksStatusResponse:
+  type: object
+  required: [packs]
+  properties:
+    packs:
+      type: array
+      items:
+        $ref: '#/PackStatusRecord'
+
+PacksPolicy:
+  type: object
+  description: 装机策略（保存后对后续装机即时生效）
+  required: [max_model_parameters_b, system_reserved_memory_mb]
+  properties:
+    max_model_parameters_b:
+      type: integer
+      minimum: 1
+      description: 最大模型参数量（B）；超限不予装机
+    system_reserved_memory_mb:
+      type: integer
+      minimum: 1024
+      maximum: 65536
+      description: 系统保留内存（MiB）；预算 B = RAM − 保留
+
+PacksInstallRequest:
+  type: object
+  required: [pack_id]
+  properties:
+    pack_id:
+      type: string
+      minLength: 1
+    gpu_devices:
+      type: string
+      description: 可选设备域（数字设备号，如 "0" 或 "0,1"；形态非法 400）
+      pattern: '^[0-9]+(,[0-9]+)*$'
+
+PacksAcceptedResponse:
+  type: object
+  description: 安装/自定义安装受理（202；进度走 status 状态机）
+  required: [pack_id, status]
+  properties:
+    pack_id:
+      type: string
+    status:
+      type: string
+      description: 起始阶段（preflight 或 downloading）
+      enum: [preflight, downloading]
+
+PacksCustomRequest:
+  type: object
+  description: 自定义包安装请求（校验链后台执行；capability 服务端只收 3 种）
+  required: [name, url, capability]
+  properties:
+    name:
+      type: string
+      minLength: 1
+    url:
+      type: string
+      minLength: 1
+    capability:
+      type: string
+      enum: [llm, vl, embedding]
+      description: 需复用已装 llama.cpp 引擎试加载；无引擎 400
+    sha256:
+      type: string
+      description: 可选；留空跳过强校验
+
+PacksUninstallRequest:
+  type: object
+  required: [pack_id, confirmed]
+  properties:
+    pack_id:
+      type: string
+      minLength: 1
+    confirmed:
+      type: boolean
+      description: 显式确认；false 且有关联候选 → 409 {affected_pools}
+
+PacksUninstallResponse:
+  type: object
+  required: [pack_id, status, affected_pools]
+  properties:
+    pack_id:
+      type: string
+    status:
+      type: string
+      enum: [removed]
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+
+UninstallPreviewResponse:
+  type: object
+  required: [affected_pools]
+  properties:
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+
+PacksErrorResponse:
+  type: object
+  description: >
+    能力包控制面错误（issue #49 自解释载荷）：error 机器短语通常必出——
+    例外：uninstall 409 仅 {affected_pools}（客户端以 HTTP 状态码兜底）。
+    reason/kind/message/action 按端点与失败类别出现；affected_pools 出现于
+    卸载 409/400；decision 出现于安装 422 准入拒绝。门禁拒绝为 403
+    （issue #47 零凭证——untrusted peer/host/origin，经 _admin 包装层）。
+  properties:
+    error:
+      type: string
+    reason:
+      type: string
+    kind:
+      type: string
+    message:
+      type: string
+      description: 人话优先（422 时 message 是可读解释，error 是机器短语）
+    action:
+      type: string
+    affected_pools:
+      type: array
+      items:
+        $ref: '#/AffectedPool'
+    decision:
+      type: object
+      additionalProperties: true
+      description: 安装准入决策细节（422）
+
+# ── 部署向导（/admin/deploy/* + /admin/models/set-autostart；P2 槽位4） ──
+
+DeployWizardError:
+  type: object
+  required: [error]
+  properties:
+    error:
+      type: string
+      description: 机器短语（门禁=untrusted host/origin；业务=归一化错误消息）
+    code:
+      type: string
+      enum: [invalid_request, search_failed, select_file]
+      description: select_file 时前端渲染量化变体 picker
+    choices:
+      type: array
+      items:
+        type: string
+      description: select_file 变体清单（repo 内 .gguf path 全集）
+
+DeployEngineOption:
+  type: object
+  required: [id, label, available]
+  properties:
+    id:
+      type: string
+      enum: [llama_cpp, vllm, sglang]
+    label:
+      type: string
+    available:
+      type: boolean
+      description: 仅探测不安装；false → 前端禁用并提示去能力包安装
+
+DeployOptionsResponse:
+  type: object
+  required: [capabilities, engines, platform, deployment_modes]
+  properties:
+    capabilities:
+      type: array
+      items:
+        type: string
+      description: 能力全集（llm/embedding/tts/asr/ocr）
+    engines:
+      type: array
+      items:
+        $ref: '#/DeployEngineOption'
+    platform:
+      type: object
+      required: [os, arch, nvidia]
+      properties:
+        os:
+          type: string
+        arch:
+          type: string
+        nvidia:
+          type: boolean
+    deployment_modes:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+      description: 引擎 id → 部署方式清单（local-gguf/packs-catalog/local-dir；local-dir 本版本未接线）
+
+DeploySearchModel:
+  type: object
+  required: [id, name, downloads]
+  properties:
+    id:
+      type: string
+      description: org/name 两段形态（拒 .. 穿越，pull_model 白名单同源）
+    name:
+      type: string
+    downloads:
+      type: integer
+    capability_guess:
+      type: string
+      description: 仅 UI 提示（embedding/llm）；最终能力由用户在步骤①声明
+    pipeline:
+      type: [string, "null"]
+
+DeploySearchResponse:
+  type: object
+  required: [models, total]
+  properties:
+    models:
+      type: array
+      items:
+        $ref: '#/DeploySearchModel'
+    total:
+      type: integer
+
+DeployDownloadRequest:
+  type: object
+  required: [model_id]
+  properties:
+    model_id:
+      type: string
+      description: org/name 形态
+    path:
+      type: string
+      description: repo 多量化变体时必填（select_file choices 之一）；缺省且唯一变体自动选中
+
+DeployDownloadFile:
+  type: object
+  required: [path, size, source]
+  properties:
+    path:
+      type: string
+    size:
+      type: integer
+    source:
+      type: string
+      description: ModelScope resolve 直链（302 → CDN，Range 断点续传）
+
+DeployDownloadResponse:
+  type: object
+  required: [download_id, model_id, dest_dir, total_bytes, files]
+  properties:
+    download_id:
+      type: string
+    model_id:
+      type: string
+    dest_dir:
+      type: string
+      description: 落盘目录 <ws>/models/org__name/（装载默认名同源）
+    total_bytes:
+      type: integer
+    files:
+      type: array
+      items:
+        $ref: '#/DeployDownloadFile'
+
+DeployDownloadStatusResponse:
+  type: object
+  required: [stage, model_id, files_total, files_done, current_file, error, dest_dir]
+  properties:
+    stage:
+      type: string
+      enum: [listing, downloading, done, error]
+    model_id:
+      type: string
+    files_total:
+      type: integer
+    files_done:
+      type: integer
+    current_file:
+      type: [string, "null"]
+    error:
+      type: [string, "null"]
+    dest_dir:
+      type: string
+
+SetAutostartRequest:
+  type: object
+  required: [name, enabled]
+  properties:
+    name:
+      type: string
+    enabled:
+      type: boolean
+      description: 严格 bool——缺 key/字符串一律 400
+
+SetAutostartResponse:
+  type: object
+  required: [status, model, autostart, reload]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    model:
+      type: string
+    autostart:
+      type: boolean
+    reload:
+      type: string
+      description: "热重载状态（ok / skipped / failed: …）"
+
+# ── 授权设置（P2 槽位5；legacy settings.js 与 settings 岛共同消费） ──────────
+
+ConsolePasswordRequest:
+  type: object
+  required: [new_password]
+  properties:
+    new_password:
+      type: string
+      format: password
+      description: 12–1024 UTF-8 字节（前端以 TextEncoder 字节数同度量校验）
+
+ConsolePasswordResponse:
+  type: object
+  required: [status, provisioned]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+    provisioned:
+      type: boolean
+      description: 本次请求是否顺带初始化了密钥库（首次启用路径）
+
+KeysLoginRequest:
+  type: object
+  required: [password]
+  properties:
+    password:
+      type: string
+      format: password
+
+KeysLoginResponse:
+  type: object
+  required: [csrf, expires_in]
+  properties:
+    csrf:
+      type: string
+      description: 改密第二跳以 X-CSRF-Token 头回传
+    expires_in:
+      type: integer
+      description: 会话有效期（秒）；当前实现 900
+
+KeysPasswordRequest:
+  type: object
+  required: [current_password, new_password]
+  properties:
+    current_password:
+      type: string
+      format: password
+    new_password:
+      type: string
+      format: password
+      description: 12–1024 UTF-8 字节
+
+KeysPasswordResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [ok]
+
+CacheToggleResponse:
+  type: object
+  required: [cache_enabled]
+  properties:
+    cache_enabled:
+      type: boolean
+      description: 切换后的新状态
+
+AutoSwitchToggleResponse:
+  type: object
+  required: [auto_switch, source, env_locked]
+  properties:
+    auto_switch:
+      type: boolean
+      description: 切换后的新状态
+    source:
+      type: string
+      enum: [env, file, default]
+      description: 启动时 auto_switch 的取值来源
+    env_locked:
+      type: boolean
+      description: 显式 EDGE_AUTO_SWITCH 环境变量存在（UI 写入只作用于当前进程）
+    hint:
+      type: [string, "null"]
+      description: env 锁定时的提示语（非锁定为 null）
+
+# ── 用量数据（D2 用量页岛消费；shape 源 = monitor_report.py / power_stats.py）──
+
+MonitorReportResponse:
+  type: object
+  required: [window, scope, collected_at, coverage, totals, models, agents, series]
+  properties:
+    window:
+      type: string
+      enum: ["1h", "24h", "7d", "30d"]
+    scope:
+      type: string
+      enum: [all, local, cloud]
+    since:
+      type: number
+      description: 窗口起点（epoch 秒）
+    until:
+      type: number
+      description: 窗口终点（epoch 秒）
+    collected_at:
+      type: number
+      description: 报告生成时刻（epoch 秒；meta 行 toLocaleTimeString 消费）
+    coverage:
+      $ref: '#/MonitorReportCoverage'
+    totals:
+      $ref: '#/MonitorReportTotals'
+    models:
+      type: array
+      items:
+        $ref: '#/MonitorReportModelRow'
+    agents:
+      type: array
+      items:
+        $ref: '#/MonitorReportAgentRow'
+    series:
+      type: array
+      items:
+        $ref: '#/MonitorReportSeriesBucket'
+    pools:
+      type: array
+      items:
+        type: object
+        additionalProperties: true
+      description: 池汇总行（用量页不消费，形状随池契约演进）
+    errors:
+      type: array
+      items:
+        type: object
+        additionalProperties: true
+      description: 扫描期错误行（如实透出；空数组=无错）
+
+MonitorReportCoverage:
+  type: object
+  required: [rows_scanned, truncated]
+  properties:
+    rows_scanned:
+      type: integer
+      description: 扫描的请求日志行数
+    pool_summary_rows:
+      type: integer
+      description: 池汇总行数
+    truncated:
+      type: boolean
+      description: 触及扫描安全页数上限（True=统计可能少于实际，UI 必须如实标注）
+
+MonitorReportTotals:
+  type: object
+  required: [requests, success_rate, tokens_in, tokens_out, tokens_in_cached, cost_coverage]
+  properties:
+    requests:
+      type: integer
+    success:
+      type: integer
+    success_rate:
+      type: number
+      description: 0–1（UI ×100 保留 1 位）
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    usage_unknown_rows:
+      type: integer
+      description: 路由归属未知行数
+    cost_estimate:
+      type: [number, "null"]
+      description: 估算成本（元）；null=无计价证据（UI 显「未计价」，不冒认 ¥0）
+    cost_coverage:
+      type: string
+      enum: [priced, partial, unpriced]
+      description: partial=部分未计价（金额为下界，UI 标注）；unpriced=金额必为 null
+    cache_share:
+      type: [number, "null"]
+      description: KV 前缀缓存命中 token 份额（0–1）；分母无数据 null（≠0%）
+      x-note: 非响应缓存命中率
+
+MonitorReportModelRow:
+  type: object
+  required: [model, location, requests, tokens_in, tokens_out]
+  properties:
+    model:
+      type: [string, "null"]
+      description: 目标模型名（缺失行 UI 显 —）
+    location:
+      type: string
+      enum: [local, cloud, unknown]
+      description: unknown=路由未知（2026-11-29 裁决：不进模型分解）
+    provider:
+      type: [string, "null"]
+      description: 云供应商（本地行为 null）
+    requests:
+      type: integer
+    success:
+      type: integer
+    success_rate:
+      type: number
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    cache_share:
+      type: [number, "null"]
+    cost_estimate:
+      type: [number, "null"]
+    cost_coverage:
+      type: string
+      enum: [priced, partial, unpriced]
+    p50_ttft_ms:
+      type: [number, "null"]
+      description: TTFT P50（毫秒；无样本 null）
+    p95_ttft_ms:
+      type: [number, "null"]
+
+MonitorReportAgentRow:
+  type: object
+  required: [agent, requests, tokens_in, tokens_out]
+  properties:
+    agent:
+      type: string
+      description: 客户端标识；"unknown"=分类器未命中（可认领，monitor.js 预填 unassigned 真 UA）；"unidentified"=agent 空串历史/漏点行（只标注不出按钮）
+    requests:
+      type: integer
+    success:
+      type: integer
+    success_rate:
+      type: number
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    cache_share:
+      type: [number, "null"]
+    cost_estimate:
+      type: [number, "null"]
+    cost_coverage:
+      type: string
+      enum: [priced, partial, unpriced]
+    p50_ttft_ms:
+      type: [number, "null"]
+    p95_ttft_ms:
+      type: [number, "null"]
+
+MonitorReportSeriesBucket:
+  type: object
+  required: [bucket_start, bucket_end, local, cloud, unknown]
+  properties:
+    bucket_start:
+      type: number
+      description: 桶起点（epoch 秒；UI 按窗口派生标签 1h=HH:MM / 24h=HH:00 / 7d,30d=MM-DD）
+    bucket_end:
+      type: number
+    requests:
+      type: integer
+    success:
+      type: integer
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    local:
+      $ref: '#/MonitorReportSeriesSide'
+    cloud:
+      $ref: '#/MonitorReportSeriesSide'
+    unknown:
+      $ref: '#/MonitorReportSeriesSide'
+
+MonitorReportSeriesSide:
+  type: object
+  # 终审 M1：对外键集恰为契约五键——内部 cost/priced 在出报告前剥离，
+  # 计价统一走 cost_estimate（number|null，unpriced 桶为 null 而非 0，
+  # 形状与 priced 桶一致）。
+  required: [requests, tokens_in, tokens_out, tokens_in_cached, cost_estimate]
+  properties:
+    requests:
+      type: integer
+    tokens_in:
+      type: integer
+    tokens_out:
+      type: integer
+    tokens_in_cached:
+      type: integer
+    cost_estimate:
+      type: [number, "null"]
+      x-note: 桶位计价下界；unpriced 桶为 null（不归 0），partial 语义同 totals
+
+DevicePowerResponse:
+  type: object
+  required: [gran, price_yuan_per_kwh, buckets, totals, available, stream]
+  properties:
+    gran:
+      type: string
+      enum: [hour, day, week, month]
+    price_yuan_per_kwh:
+      type: number
+      description: 电价（元/度）
+    buckets:
+      type: array
+      items:
+        $ref: '#/DevicePowerBucket'
+    totals:
+      $ref: '#/DevicePowerTotals'
+    available:
+      type: boolean
+      description: 有样本才 true；false=覆盖不足（UI 显「暂不可用」，不计入合计）
+    stream:
+      type: string
+      description: 采样流标识（aggregate=当前聚合流）
+
+DevicePowerBucket:
+  type: object
+  required: [t, avg_w, kwh, cum_kwh, cum_yuan]
+  properties:
+    t:
+      type: integer
+      description: 桶起点（epoch 秒）
+    avg_w:
+      type: [number, "null"]
+      description: 桶均功率（瓦）；缺测 null（UI 计「缺测 N 桶」）
+    kwh:
+      type: number
+    cum_kwh:
+      type: number
+    cum_yuan:
+      type: number
+
+DevicePowerTotals:
+  type: object
+  required: [kwh, yuan, avg_w, count]
+  properties:
+    kwh:
+      type: number
+    yuan:
+      type: number
+      description: 估算电费（元）；available=false 时不代表 0，UI 显 —
+    avg_w:
+      type: [number, "null"]
+      description: 全区间平均功率；无有效桶 null
+    count:
+      type: integer
+      description: 参与聚合的采样条数
+
+# ═══════════════════════════════════════════════════════════════════
+# P2 槽位8 models 岛：场景预设（/admin/tune/*）+ 模型池视图
+# （/admin/model-pools GET）+ SwitchResponse 自解释字段补全
+# ═══════════════════════════════════════════════════════════════════
+
+TuneScenariosResponse:
+  type: object
+  required: [model, choices, active]
+  properties:
+    model:
+      type: string
+    choices:
+      type: array
+      items: { type: string }
+      description: 场景名全集（["default"] + 已定义场景；default = 模型 YAML 当前值）
+    active:
+      type: string
+      description: 当前生效场景（直读应用层文件；"" = default）
+
+TunePreviewResponse:
+  type: object
+  required: [model, preset, active_preset, before, after, changed, issues, clamp_notes]
+  properties:
+    model:
+      type: string
+    preset:
+      type: string
+    active_preset:
+      type: string
+      description: 应用层当前值（"" = default）
+    before:
+      type: object
+      additionalProperties: true
+      description: 现值（键集 = after 键集；缺失键 UI 按 — 处理）
+    after:
+      type: object
+      additionalProperties: true
+      description: 目标值（clamp 后）
+    changed:
+      type: object
+      additionalProperties: true
+      description: before→after 有差异的键 → before 值
+    issues:
+      type: array
+      items: { type: string }
+      description: 校验问题（❌ 前缀 = 阻断项，UI 照原文透出）
+    clamp_notes:
+      type: array
+      items: { type: string }
+      description: 越界收敛说明（UI 以 ⚙ 前缀标注）
+
+TuneApplyRequest:
+  type: object
+  required: [model, preset]
+  properties:
+    model:
+      type: string
+    preset:
+      type: string
+    restart:
+      type: boolean
+      default: true
+      description: false = 仅写应用层（applied_restart_pending），不重启引擎
+
+TuneApplyResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      description: |
+        applied / restarted / rolled_back / already_default /
+        applied_restart_pending / rolled_back_pending（HTTP 200）；
+        failed_rolled_back / failed_rollback_failed / failed_rollback_error
+        （HTTP 500）。UI 文案映射 legacy msgs 表逐一同形。
+    model:
+      type: string
+    preset:
+      type: string
+    active_preset:
+      type: string
+      description: 最终生效场景（"" = default）；UI 据此本地刷新徽标
+    diff:
+      type: object
+      additionalProperties: true
+    restart:
+      type: object
+      additionalProperties: true
+      description: 重启子结果（skipped/子进程状态）；未重启时 null/缺失
+    error:
+      type: string
+      description: 失败说明（failed_* / TuneError 时存在）
+
+ModelPoolsView:
+  type: object
+  required: [revision, pools, configured]
+  properties:
+    revision:
+      type: integer
+      description: 池配置修订号（PUT expected_revision 基点；与 raw 同代返回）
+    pools:
+      type: object
+      additionalProperties:
+        $ref: "#/ModelPoolView"
+    configured:
+      type: boolean
+      description: model_pools.yaml 是否存在（false = 未配置池）
+    load_error:
+      type: [string, "null"]
+      description: 磁盘存量载入失败说明（容忍载入时非 null）
+    raw:
+      type: string
+      description: YAML 原文（编辑器读-改-写基底，防丢数据）
+
+ModelPoolView:
+  type: object
+  required: [enabled, strategy, allowed_locations, accept_declared,
+             allow_cross_location, max_attempts, deadline_ms, issues, candidates]
+  properties:
+    enabled:
+      type: boolean
+    strategy:
+      type: string
+      enum: [priority_failover, first_only]
+      description: 组级回退策略（WS2）
+    allowed_locations:
+      type: array
+      items: { type: string }
+      description: local/cloud 子集；空 = 不启用任何位置
+    accept_declared:
+      type: boolean
+    allow_cross_location:
+      type: boolean
+    max_attempts:
+      type: integer
+    deadline_ms:
+      type: integer
+    issues:
+      type: array
+      items: { type: string }
+      description: 载入期校验问题（提示性，不阻断只读）
+    candidates:
+      type: array
+      items:
+        $ref: "#/ModelPoolCandidateView"
+
+ModelPoolCandidateView:
+  type: object
+  required: [id, priority, kind, target, features, evidence]
+  properties:
+    id:
+      type: string
+    priority:
+      type: integer
+      description: 越小越优先，池内唯一
+    kind:
+      type: string
+      enum: [local, cloud]
+    target:
+      type: string
+      description: local = model_name；cloud = provider/model_id
+    features:
+      type: array
+      items: { type: string }
+    evidence:
+      type: object
+      additionalProperties: { type: string }
+      description: 协议 → 证据状态（observed/declared/…）
