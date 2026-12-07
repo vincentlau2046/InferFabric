@@ -304,3 +304,53 @@ def test_stream_finish_carries_input_tokens():
     delta2 = next(d for n, d in tr2.finish() if n == "message_delta")
     assert delta2["usage"]["input_tokens"] == 42
     assert delta2["usage"]["output_tokens"] == 3
+
+
+# ── 终审 I5b：交错并行工具调用必须产出合法块序（deferred 模式） ─────────
+
+def test_stream_interleaved_tool_calls_valid_order_when_deferred():
+    tr = SseToAnthropic(model="m", deferred_tools=True)
+    evs = []
+    for delta in [
+        {"tool_calls": [{"index": 0, "id": "call0",
+                         "function": {"name": "f0", "arguments": "{\"a\":"}}]},
+        {"tool_calls": [{"index": 1, "id": "call1",
+                         "function": {"name": "f1", "arguments": "{\"b\":"}}]},
+        {"tool_calls": [{"index": 0, "function": {"arguments": "1}"}}]},
+        {"tool_calls": [{"index": 1, "function": {"arguments": "2}"}}]},
+    ]:
+        evs += tr.feed({"choices": [{"delta": delta}]})
+    evs += tr.finish()
+    # 每块 start→delta→stop 严格成对；任何 delta 不得落在其块 stop 之后
+    state = {}
+    for name, data in evs:
+        if name == "content_block_start":
+            assert data["index"] not in state
+            state[data["index"]] = "open"
+        elif name == "content_block_delta":
+            assert state.get(data["index"]) == "open", (name, data)
+        elif name == "content_block_stop":
+            assert state.get(data["index"]) == "open", (name, data)
+            state[data["index"]] = "closed"
+    tools = [d["content_block"] for n, d in evs
+             if n == "content_block_start" and d["content_block"]["type"] == "tool_use"]
+    assert [t["name"] for t in tools] == ["f0", "f1"]
+    args = "".join(d["delta"]["partial_json"] for n, d in evs
+                   if n == "content_block_delta" and d["delta"]["type"] == "input_json_delta")
+    assert args == '{"a":1}{"b":2}'
+
+
+def test_stream_deferred_tools_after_text_keeps_valid_order():
+    tr = SseToAnthropic(model="m", deferred_tools=True)
+    evs = tr.feed({"choices": [{"delta": {"content": "hi"}}]})
+    evs += tr.feed({"choices": [{"delta": {"tool_calls": [
+        {"index": 0, "id": "c0", "function": {"name": "f", "arguments": "{}"}}]}}]})
+    evs += tr.finish()
+    order = [n for n, _ in evs]
+    # 文本块先闭合；工具块生命周期整体落在文本 stop 之后、message_delta 之前
+    text_stop = order.index("content_block_stop")
+    tool_start = order.index("content_block_start", text_stop + 1)
+    tool_stop = order.index("content_block_stop", tool_start + 1)
+    assert tool_start > text_stop
+    assert order.index("message_delta") > tool_stop
+    assert "message_stop" == order[-1]

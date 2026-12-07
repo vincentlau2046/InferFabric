@@ -201,13 +201,19 @@ class SseToAnthropic:
     `event: <name>\\ndata: <json>\\n\\n`。
     """
 
-    def __init__(self, model: str = ""):
+    def __init__(self, model: str = "", deferred_tools: bool = False):
         self.model = model
         self._started = False
         self._block_index = 0
         self._open_block: Optional[tuple[int, str]] = None   # (index, kind)
         self._tool_blocks: dict[int, int] = {}               # upstream tool index → block index
         self._tool_names: dict[int, str] = {}
+        # 终审 I5b：deferred_tools=True 时工具块延迟到 finish() 成块输出。
+        # OpenAI 兼容上游可交错吐 tool_calls（0,1,0,1…），实时成块会在
+        # content_block_stop 之后再吐 delta（非法 Anthropic 流）。云端转换桥
+        # 传 True；本地桥保持实时模式不变。
+        self._deferred_tools = deferred_tools
+        self._tool_pending: dict[int, dict] = {}             # up_idx → {"id","name","json"}
         self._finish_reason: Optional[str] = None
         self._usage: dict = {}
         self._finished = False
@@ -284,6 +290,18 @@ class SseToAnthropic:
         # tool_calls 增量（按上游 index 聚合）
         for tc in delta.get("tool_calls") or []:
             up_idx = tc.get("index", 0)
+            fn = tc.get("function") or {}
+            if self._deferred_tools:
+                slot = self._tool_pending.setdefault(
+                    up_idx, {"id": "", "name": "", "json": ""})
+                if tc.get("id"):
+                    slot["id"] = tc["id"]
+                if fn.get("name"):
+                    slot["name"] = fn["name"]
+                args = fn.get("arguments")
+                if args:
+                    slot["json"] += args
+                continue
             if up_idx not in self._tool_blocks:
                 events += self._close_open_block()
                 idx, ev = self._open_content_block(
@@ -308,6 +326,23 @@ class SseToAnthropic:
             return []
         self._finished = True
         events = self._close_open_block()
+        if self._deferred_tools:
+            # 终审 I5b：缓冲的工具块按上游首现序成块输出（start→delta→stop），
+            # 恒在 message_delta/message_stop 之前 —— 交错流也不产生非法块序
+            for slot in self._tool_pending.values():
+                idx = self._block_index
+                self._block_index += 1
+                events.append(self._emit("content_block_start", {
+                    "type": "content_block_start", "index": idx,
+                    "content_block": {"type": "tool_use", "id": slot["id"],
+                                      "name": slot["name"], "input": {}}}))
+                if slot["json"]:
+                    events.append(self._emit("content_block_delta", {
+                        "type": "content_block_delta", "index": idx,
+                        "delta": {"type": "input_json_delta",
+                                  "partial_json": slot["json"]}}))
+                events.append(self._emit("content_block_stop", {
+                    "type": "content_block_stop", "index": idx}))
         out_usage = {"input_tokens": self._usage.get("prompt_tokens", 0),
                      "output_tokens": self._usage.get("completion_tokens", 0)}
         events.append(self._emit("message_delta", {

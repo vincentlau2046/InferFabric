@@ -34,11 +34,17 @@ def _extract_definition(block):
 
 
 def _as_content_list(content):
-    """合并用：把 content 归一为块列表（字符串 → 单元素包装）。"""
+    """合并用：把 content 归一为块列表。
+
+    终审 I5a：字符串必须包装成 text 块而非裸串 —— 此前 ``[content]`` 把
+    字符串原样放进列表，相邻同角色合并产物含裸串，翻译层直接抛错（桥 400）。
+    """
     if content is None:
         return []
     if isinstance(content, list):
         return list(content)
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
     return [content]
 
 
