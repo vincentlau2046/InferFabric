@@ -17,7 +17,7 @@ import re
 import time
 import threading
 import json as _json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Optional
 
@@ -184,6 +184,10 @@ class ProviderConfig:
     enabled_models: list[str] = field(default_factory=list)
     # v4.7.0: ENV-based key management
     key_env_var: str = ""           # API Key 对应的 ENV 变量名
+    # release/7.12.48 终审 I6b：加载时 env 缺失的 ${VAR} 引用留档（运行期
+    # api_key 置空走既有空 key 401 语义），save_config 原样回写 —— env 后补
+    # 重启即生效，引用不再被文本级展开静默吞掉
+    api_key_ref: str = ""
     preset_id: str = ""            # 来源预设 ID（可选）
     # PR1: 控制台显示名（仅供人读，非路由名；空 = 未设置）
     display_name: str = ""
@@ -525,12 +529,20 @@ class CloudDiscovery:
         with self._models_lock:
             return list(self._candidates.get(provider, []))
 
-    def enable_model(self, provider: str, model_id: str) -> int:
-        """勾选发现候选 → 进白名单 + 注册表（可路由）。"""
+    def enable_model(self, provider: str, model_id: str,
+                     caps: dict | None = None) -> int:
+        """勾选发现候选 → 进白名单 + 注册表（可路由）。
+
+        caps（终审 C2）：可选策展键，先应用后发布 —— 此前 enable 端点收下
+        anthropic 却不落地，显式拒绝被吞。
+        """
         with self._models_lock:
             cfg = self._providers.get(provider)
             if cfg is None:
                 raise KeyError(provider)
+            if caps:
+                spec = cfg.model_specs.setdefault(model_id, {})
+                self._apply_spec_keys(spec, caps)
             if model_id not in cfg.enabled_models:
                 cfg.enabled_models.append(model_id)
             self._rebuild_provider_registry(provider, cfg)
@@ -547,12 +559,49 @@ class CloudDiscovery:
             self._rebuild_provider_registry(provider, cfg)
         return self._routable_count(provider)
 
+    @staticmethod
+    def _apply_spec_keys(spec: dict, caps: dict) -> None:
+        """策展键写入 spec 的统一语义（add/tag/enable 共用，终审 C2）。
+
+        bool 能力（supports_vision/supports_tools）：False = 解除打标（键移除，
+        不持久化 false）；int/float 属性：None/"" = 清除（键移除），NaN/Inf 拒绝；
+        anthropic 接入开关（release/7.12.48）：非能力三态 —— False 是持久约束
+        必须落盘，True = 回缺省（删键不落盘）。未知键防御性丢弃。
+        """
+        for k, v in caps.items():
+            if k in _CAPABILITY_KEYS:
+                if v is False:
+                    spec.pop(k, None)   # 解除打标 → None（无约束）
+                else:
+                    spec[k] = v
+            elif k in _SPEC_INT_KEYS:
+                if v is None or v == "":
+                    spec.pop(k, None)   # 清空 = 移除属性
+                else:
+                    spec[k] = int(v)
+            elif k in _SPEC_FLOAT_KEYS:
+                if v is None or v == "":
+                    spec.pop(k, None)
+                else:
+                    fv = float(v)
+                    if not math.isfinite(fv):
+                        # #109 N-2 兜底：绕过 handler 的直调也挡 NaN/Inf
+                        raise ValueError(f"{k} must be finite, got {v!r}")
+                    spec[k] = fv
+            elif k == "anthropic":
+                # 接入开关（release/7.12.48）—— false 是持久约束必须落盘；
+                # True = 回缺省（删键不落盘）。
+                if v:
+                    spec.pop(k, None)
+                else:
+                    spec[k] = False
+
     def add_manual_model(self, provider: str, model_id: str,
                          caps: dict | None = None) -> int:
         """手填模型 → 空 spec 进 model_specs（复用现有管道，spec 恒可路由）。
 
-        caps: 可选能力标签（supports_vision/supports_tools）—— 添加时即声明，
-        面板手填表单的「视觉/工具调用」选择框直接传入。
+        caps: 可选策展键（能力标签/属性/anthropic 接入开关）—— 添加时即声明，
+        先应用后发布（终审 C2：此前 anthropic 被能力过滤集丢弃，显式拒绝被吞）。
         """
         with self._models_lock:
             cfg = self._providers.get(provider)
@@ -560,8 +609,16 @@ class CloudDiscovery:
                 raise KeyError(provider)
             spec = cfg.model_specs.setdefault(model_id, {})
             if caps:
+                # add 语义：能力标签原样落盘（显式 false 是池候选活跃约束，
+                # 面板 add 表单直传 —— 与 update/tag 的「False=解除打标」三态
+                # 语义不同，不可统一）；其余键（anthropic 接入开关/属性键）
+                # 走 _apply_spec_keys 统一语义（终审 C2：anthropic 不再被吞）
                 spec.update({k: v for k, v in caps.items()
                              if k in _CAPABILITY_KEYS})
+                rest = {k: v for k, v in caps.items()
+                        if k not in _CAPABILITY_KEYS}
+                if rest:
+                    self._apply_spec_keys(spec, rest)
             self._rebuild_provider_registry(provider, cfg)
         return self._routable_count(provider)
 
@@ -579,39 +636,14 @@ class CloudDiscovery:
         cloud_provider.yaml（刻意的摩擦，约束须是明确决定）。
         属性键（int/float）：None = 清除该属性（从 spec 移除）；否则强转
         （int 抛 ValueError → 400 由 handler 兜）。
+        键语义统一走 _apply_spec_keys（与 add/enable 共用，终审 C2）。
         """
         with self._models_lock:
             cfg = self._providers.get(provider)
             if cfg is None:
                 raise KeyError(provider)
             spec = cfg.model_specs.setdefault(model_id, {})
-            for k, v in caps.items():
-                if k in _CAPABILITY_KEYS:
-                    if v is False:
-                        spec.pop(k, None)   # 解除打标 → None（无约束）
-                    else:
-                        spec[k] = v
-                elif k in _SPEC_INT_KEYS:
-                    if v is None or v == "":
-                        spec.pop(k, None)   # 清空 = 移除属性
-                    else:
-                        spec[k] = int(v)
-                elif k in _SPEC_FLOAT_KEYS:
-                    if v is None or v == "":
-                        spec.pop(k, None)
-                    else:
-                        fv = float(v)
-                        if not math.isfinite(fv):
-                            # #109 N-2 兜底：绕过 handler 的直调也挡 NaN/Inf
-                            raise ValueError(f"{k} must be finite, got {v!r}")
-                        spec[k] = fv
-                elif k == "anthropic":
-                    # 接入开关（release/7.12.48）—— 非能力三态：false 是
-                    # 持久约束必须落盘；True = 回缺省（删键不落盘）。
-                    if v:
-                        spec.pop(k, None)
-                    else:
-                        spec[k] = False
+            self._apply_spec_keys(spec, caps)
             self._rebuild_provider_registry(provider, cfg)
         return self._routable_count(provider)
 
@@ -902,7 +934,10 @@ class CloudDiscovery:
                         if (v.model_id in cfg.enabled_models
                                 or v.model_id in spec_ids
                                 or k in cfg.model_specs):
-                            reconciled[k] = v
+                            # 终审 C2：重放当前 spec（非变异合并）—— config
+                            # anthropic:false 必须反映到 live 注册表，不得保留
+                            # 旧对象旧派生值
+                            reconciled[k] = self._merge_model_spec(v, cfg)
                 if not self._providers and self._cloud_models:
                     # valid-empty（用户显式删光所有 provider）≠ corrupt：
                     # 显式移除即时生效 — 如实发布空注册表（安复评细分）
@@ -985,14 +1020,21 @@ class CloudDiscovery:
             # ── API Key ENV 转换 ──
             api_key = p.api_key or ""
             env_var = p.key_env_var or self._env_key_for_provider(name)
-            if api_key and not api_key.startswith("${"):
-                # 明文 key → 写入 secrets.env，YAML 存引用
-                self.secrets.write(env_var, api_key)
-                api_key = f"${{{env_var}}}"
+            ref = p.api_key_ref or ""
+            if ref:
+                # 终审 I6b：未解析 ${VAR} 引用原样留档（运行期空 key 401 语义，
+                # env 后补重启生效）；不写 secrets、不改写
+                pd_api_key = ref
+            else:
+                if api_key and not api_key.startswith("${"):
+                    # 明文 key → 写入 secrets.env，YAML 存引用
+                    self.secrets.write(env_var, api_key)
+                    api_key = f"${{{env_var}}}"
+                pd_api_key = api_key
 
             pd = {
                 "openai_base": p.openai_base or "",
-                "api_key": api_key,
+                "api_key": pd_api_key,
             }
             # v4.7.0: 持久化 key_env_var 和 preset_id
             if p.key_env_var:
@@ -1012,7 +1054,10 @@ class CloudDiscovery:
             if not p.enabled:
                 pd["enabled"] = False
             if not p.discovery_enabled:
-                pd["discovery_enabled"] = False
+                # 终审 I6c：写加载端实际读取的嵌套键（旧平键 discovery_enabled
+                # 从未被读取，关闭状态一次 save 往返即蒸发）；加载端对旧平键
+                # 保留兼容读
+                pd["discovery"] = {"enabled": False}
             if p.discovery_endpoint and p.discovery_endpoint != "/models":
                 pd["discovery_endpoint"] = p.discovery_endpoint
             if p.discovery_interval and p.discovery_interval != 3600:
@@ -1028,38 +1073,15 @@ class CloudDiscovery:
             if p.model_specs:
                 models = {}
                 for mid, spec in p.model_specs.items():
-                    md = {}
-                    if mid:
-                        md["model_id"] = mid
-                    # 属性编辑六键完整落盘（M2-T4 回归钉）：数值属性用
-                    # `is not None` 门 —— 0 是合法值（truthy 门曾把 0 价当
-                    # 未设置丢弃）；context_window / max_output_tokens 此前
-                    # 在下方 known 排除集内却从未显式写出 → 属性经 save_config
-                    # 后重启静默蒸发。
-                    if spec.get("price_input") is not None:
-                        md["price_input"] = spec["price_input"]
-                    if spec.get("price_output") is not None:
-                        md["price_output"] = spec["price_output"]
-                    if spec.get("price_cache_hit") is not None:
-                        md["price_cache_hit"] = spec["price_cache_hit"]
-                    if spec.get("context_window") is not None:
-                        md["context_window"] = spec["context_window"]
-                    if spec.get("max_output_tokens") is not None:
-                        md["max_output_tokens"] = spec["max_output_tokens"]
-                    # L2b: 能力标签显式落盘 —— 此前在 known 排除集里被静默
-                    # 丢弃（手写 YAML 标签一经策展操作 save_config 即蒸发）。
-                    # 显式 False 也写：关闭标签靠持久化 false，不靠删键。
-                    if spec.get("supports_vision") is not None:
-                        md["supports_vision"] = bool(spec["supports_vision"])
-                    if spec.get("supports_tools") is not None:
-                        md["supports_tools"] = bool(spec["supports_tools"])
-                    # Include other spec fields beyond the known capability keys
-                    known = {"name", "contextWindow", "maxTokens", "input", "reasoning",
-                             "context_window", "max_output_tokens", "supports_vision", "supports_tools",
-                             "price_input", "price_output", "price_cache_hit"}
-                    for k, v in spec.items():
-                        if k not in known and k not in md:
-                            md[k] = v
+                    # 终审 C1：spec 全量拷贝落盘 —— 此前 md["model_id"] 先用
+                    # 注册表键占位（spec 显式 model_id 被 k-not-in-md 门挡掉）、
+                    # known 排除集漏写 name/contextWindow/reasoning，手写短名
+                    # 配置经任一 save 往返即毁上游映射/丢显示属性。
+                    if not isinstance(spec, dict):
+                        spec = {}
+                    md = dict(spec)
+                    if mid and not md.get("model_id"):
+                        md["model_id"] = mid      # spec 未显式声明 → 注册表键兜底
                     if md:
                         # key 用 short name
                         key = mid.split("/")[-1] if "/" in mid else mid
@@ -1091,13 +1113,20 @@ class CloudDiscovery:
             # 取 split("/")[-1]）— 按 model_id 查不到时兜底短名键，
             # 否则重启后打标属性对斜杠模型全部漏合并
             spec = cfg.model_specs.get(model.model_id.split("/")[-1])
+        # 终审 I1：入参可能是共享发现候选（_candidates 缓存）—— 拷贝后改，
+        # 绝不原地污染；否则 disable 的合并结果滞留在候选对象上，re-enable
+        # 拿到的就是坏对象（available 回不来）。
+        model = replace(model)
+        # 终审 C2：access/available 恒由「当前 spec + provider 端点」重算，
+        # 不携带入参旧值 —— reload 重放（config false → live false）、
+        # re-enable 恢复（spec 键移除 → 回缺省开）都依赖这一点。
+        # Anthropic 接入开关（release/7.12.48）：缺省开；显式 false 才关闭。
+        # 可用性派生 = access ∧ (anthropic_base ∨ openai_base)。
+        model.anthropic_access = bool((spec or {}).get("anthropic", True))
+        model.anthropic_available = model.anthropic_access and bool(
+            cfg.anthropic_base or cfg.openai_base)
         if not spec:
             return model
-        # Anthropic 接入开关（release/7.12.48）：缺省开；显式 false 才关闭。
-        # 可用性在此收口派生 = access ∧ (anthropic_base ∨ openai_base)
-        # （构造点传入的即「上游有可服务端点」，此处乘接入意图）。
-        model.anthropic_access = bool(spec.get("anthropic", True))
-        model.anthropic_available = model.anthropic_access and model.anthropic_available
         # 新字段
         if spec.get("name"):
             model.name = spec["name"]
@@ -1257,8 +1286,13 @@ class CloudDiscovery:
                 var = m.group(1)
                 val = os.environ.get(var)
                 if not val:
-                    log.warning("cloud_provider.yaml: env var $%s not set", var)
-                return val or ""
+                    # 终审 I6b：未解析引用原样保留（此前替换为空串，引用一经
+                    # load→save 往返即被静默吞掉）；api_key 路径在 provider
+                    # 循环里对残留引用做 空key+留档 处理
+                    log.warning("cloud_provider.yaml: env var $%s not set — "
+                                "reference kept", var)
+                    return m.group(0)
+                return val
             expanded = _re.sub(r"\$\{(\w+)\}", _env_replace, raw)
             cfg = yaml.safe_load(expanded)
             # PR2: 别名条目严格校验 — 键/值都必须非空字符串。坏条目抛错
@@ -1328,16 +1362,27 @@ class CloudDiscovery:
             if not key_env_var:
                 key_env_var = self._env_key_for_provider(name)
 
+            # 终审 I6b：文本级展开未命中的 ${VAR} 引用（env 缺失）—— 运行期
+            # api_key 置空（既有空 key 401 语义，内存不发模板串），引用留档
+            # api_key_ref 供 save_config 原样回写
+            api_key_ref = ""
+            if raw_api_key.startswith("${") and raw_api_key.endswith("}"):
+                api_key_ref = raw_api_key
+                raw_api_key = ""
+
             provider = ProviderConfig(
                 name=name,
-                # api_key 已在上方文本级 ${VAR} 展开为明文（env 缺失时展开为空
-                # 并告警）—— 内存恒为可直发的真实值，与 POST add 路径契约一致
+                # api_key 已在上方文本级 ${VAR} 展开为明文（env 缺失时引用
+                # 留档 api_key_ref、内存置空）—— 内存恒为可直发的真实值，
+                # 与 POST add 路径契约一致
                 api_key=raw_api_key,
+                api_key_ref=api_key_ref,
                 openai_base=pcfg.get("openai_base", ""),
                 anthropic_base=pcfg.get("anthropic_base", ""),
                 timeout=pcfg.get("timeout", 600),
                 enabled=pcfg.get("enabled", True),
-                discovery_enabled=discovery.get("enabled", True),
+                discovery_enabled=discovery.get(
+                    "enabled", pcfg.get("discovery_enabled", True)),
                 discovery_endpoint=discovery.get("endpoint", "/models"),
                 discovery_interval=discovery.get("interval", 3600),
                 include_pattern=discovery.get("filter", {}).get("include_pattern", ""),

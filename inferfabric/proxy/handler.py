@@ -3962,7 +3962,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
         try:
             if action == "enable":
-                count = pm.cloud.enable_model(provider, model)
+                count = pm.cloud.enable_model(provider, model,
+                                              caps=caps or None)
             elif action == "disable":
                 count = pm.cloud.disable_model(provider, model)
             elif action == "add":

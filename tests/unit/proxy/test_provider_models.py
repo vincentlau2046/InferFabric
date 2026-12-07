@@ -423,6 +423,30 @@ class TestAnthropicAccess:
         assert "anthropic" not in cd.providers["openai-x"].model_specs["glm-5"]
         assert cd.cloud_models["glm-5"].anthropic_access is True
 
+    def test_add_and_enable_honor_anthropic_false(self, tmp_path):
+        # 终审 C2：add/enable 端点必须先应用后发布 —— 此前 add 把 anthropic
+        # 丢进能力过滤集、enable 收下不落地，显式拒绝被 200 吞掉
+        pm, cd, cfg = _make_pm(tmp_path)
+        h = _make_handler("POST", {"provider": "openai-x", "action": "add",
+                                   "model": "glm-5", "anthropic": False})
+        h._handle_cloud_provider_models(pm)
+        data, status = _last_sent(h)
+        assert status == 200, data
+        assert cd.cloud_models["glm-5"].anthropic_access is False
+        assert cd.cloud_models["glm-5"].anthropic_available is False
+        # 复位回缺省后，enable 带 anthropic: False 同样强制生效
+        h = _make_handler("POST", {"provider": "openai-x", "action": "tag",
+                                   "model": "glm-5", "anthropic": True})
+        h._handle_cloud_provider_models(pm)
+        assert cd.cloud_models["glm-5"].anthropic_access is True
+        h = _make_handler("POST", {"provider": "openai-x", "action": "enable",
+                                   "model": "glm-5", "anthropic": False})
+        h._handle_cloud_provider_models(pm)
+        data, status = _last_sent(h)
+        assert status == 200, data
+        assert cd.cloud_models["glm-5"].anthropic_access is False
+        assert cd.cloud_models["glm-5"].anthropic_available is False
+
     def test_get_model_specs_expose_anthropic_default_true(self, tmp_path):
         pm, cd, cfg = _make_pm(tmp_path)
         cd.add_manual_model("openai-x", "m-a")
