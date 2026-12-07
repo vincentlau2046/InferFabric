@@ -121,10 +121,23 @@ def _cloud_entries(pm) -> list[dict]:
         provider, model_id = cm.provider, cm.model_id
         if not provider or not model_id or key != "{}/{}".format(provider, model_id):
             continue
-        protocols = [p for p, ok in (
-            ("openai", getattr(cm, "openai_available", True)),
-            ("anthropic", getattr(cm, "anthropic_available", False)),
-        ) if ok]
+        # 终审 I4：池执行走 forwarder 原生转发（无转换桥）—— 有 provider
+        # 配置时按「上游原生端点」宣告池协议；转换派生的 anthropic_available
+        # 只属于 /v1/messages 网关入口，不是池可执行协议。接入开关关闭
+        # （anthropic_access=False）→ 即便原生 anthropic_base 也拒绝。
+        # 无 providers 可见（旧测试替身/退化形态）→ 回退 cm 标志（原行为）。
+        provider_cfg = (getattr(cloud, "providers", None) or {}).get(provider)
+        if provider_cfg is not None:
+            protocols = [p for p, ok in (
+                ("openai", bool(getattr(provider_cfg, "openai_base", ""))),
+                ("anthropic", bool(getattr(provider_cfg, "anthropic_base", ""))
+                 and bool(getattr(cm, "anthropic_access", True))),
+            ) if ok]
+        else:
+            protocols = [p for p, ok in (
+                ("openai", getattr(cm, "openai_available", True)),
+                ("anthropic", getattr(cm, "anthropic_available", False)),
+            ) if ok]
         if not protocols:
             protocols = ["openai"]   # 至少声明 openai（无可用标志 = 老条目）
         # 7.9.0：vision 必须显式声明 — supports_vision is True 才算

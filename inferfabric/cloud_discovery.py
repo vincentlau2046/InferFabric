@@ -129,6 +129,11 @@ class CloudModel:
             "owned_by": f"cloud:{self.provider}",
             "permission": [],
         }
+        # release/7.12.48 终审 I7：/v1/models 与 admin 发现面一致暴露
+        # 接入开关与派生可用性（消费方可预判 /v1/messages 是直连、转换
+        # 还是 501，而非试错）
+        d["anthropic_access"] = self.anthropic_access
+        d["anthropic_available"] = self.anthropic_available
         if self.name:
             d["name"] = self.name
         # 填充能力属性

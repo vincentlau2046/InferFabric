@@ -246,3 +246,35 @@ class TestCloudSlashModelId:
                    build_catalog(self._pm())["cloud"]}
         assert entries == {("opencodex", "kimi/k3.1-pro"),
                            ("opencodex", "atlaswork/gpt-6.2-sol")}
+
+
+class TestCloudPoolNativeProtocols:
+    """终审 I4：池执行走 forwarder 原生转发（无转换桥）—— 池协议必须按
+    上游原生端点宣告，转换派生的 anthropic_available 只属于 /v1/messages
+    网关入口；接入开关关闭时原生 anthropic 一并拒绝（审查焦点 #2）。"""
+
+    def test_openai_only_provider_not_advertised_anthropic(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        pm = CatalogPM(cloud_models={"p/conv-m": _make_cm(model_id="conv-m", provider="p")})
+        pm.cloud.providers = {"p": ProviderConfig(name="p", openai_base="https://x/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert entry["protocols"] == ["openai"], \
+            "转换派生可用性被宣告成池协议 —— 候选可选而不可执行"
+
+    def test_native_anthropic_advertised(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        pm = CatalogPM(cloud_models={"p/dual-m": _make_cm(model_id="dual-m", provider="p")})
+        pm.cloud.providers = {"p": ProviderConfig(
+            name="p", openai_base="https://x/v1", anthropic_base="https://x-ant/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert entry["protocols"] == ["openai", "anthropic"]
+
+    def test_access_off_refused_even_with_native_anthropic(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        cm = _make_cm(model_id="off-m", provider="p")
+        cm.anthropic_access = False
+        pm = CatalogPM(cloud_models={"p/off-m": cm})
+        pm.cloud.providers = {"p": ProviderConfig(name="p",
+                                                  anthropic_base="https://x-ant/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert "anthropic" not in entry["protocols"]

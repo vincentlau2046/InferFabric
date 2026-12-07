@@ -113,3 +113,16 @@ def test_update_spec_anthropic_toggle():
 def _model(model_id: str):
     from inferfabric.cloud_discovery import CloudModel
     return CloudModel(model_id=model_id, provider="prov")
+
+
+# ── 终审 I7：/v1/models 载荷一致暴露接入开关与派生可用性 ─────────────
+
+def test_to_api_dict_exposes_anthropic_flags():
+    from inferfabric.cloud_discovery import CloudModel
+    d = CloudModel(model_id="m", provider="p").to_api_dict()
+    assert d["anthropic_access"] is True          # 缺省开
+    assert d["anthropic_available"] is False      # 无任何上游端点
+    d2 = CloudModel(model_id="m", provider="p",
+                    anthropic_available=True, anthropic_access=False).to_api_dict()
+    assert d2["anthropic_access"] is False
+    assert d2["anthropic_available"] is True

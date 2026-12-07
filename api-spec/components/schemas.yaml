@@ -634,6 +634,18 @@ V1ModelsResponse:
             type: string
           type:
             type: string
+          anthropic_access:
+            type: boolean
+            description: >-
+              Cloud models only (release/7.12.48): model-level Anthropic
+              access switch. Default true; explicit false refuses
+              /v1/messages with 501 + hint.
+          anthropic_available:
+            type: boolean
+            description: >-
+              Cloud models only: derived availability = access ∧ upstream
+              endpoint (anthropic_base direct passthrough, or openai_base
+              via conversion bridge).
 
 LocalModelsResponse:
   type: object
