@@ -717,8 +717,10 @@ paths:
         注册表 + 同步计费价格表（改价后 /api/metrics 与 monitor_report
         不再按旧价计费直至重启）。能力键校验：布尔/整数/有限数字分字段
         400；非有限价格（NaN/Infinity）拒绝（成本字段污染防线）。
-        消费方：config 页云端面板（region A 策展面板 + 模型页 region B
-        行级开关——cloud 岛双挂载）。
+        7.12.48 起：anthropic 接入开关入契约（三态语义——false 持久化
+        关闭 / true 回缺省），策展键生效通道 add/tag/enable（enable 先
+        应用后发布）。消费方：config 页云端面板（region A 策展面板 +
+        模型页 region B 行级开关——cloud 岛双挂载）。
       operationId: curateCloudProviderModels
       requestBody:
         required: true
