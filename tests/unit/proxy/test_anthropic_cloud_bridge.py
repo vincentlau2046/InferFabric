@@ -1,0 +1,200 @@
+"""云端 Anthropic→OpenAI 转换桥（release/7.12.48 F2b）。
+
+seam：模块级 _post_cloud_openai —— 测试以记录器整体替换（不发真实网络请求）。
+覆盖：非流式回译 + model_id 原样透传 + 出站鉴权头、流式 SSE 事件机回译、
+上游错误透传、畸形 SSE 帧跳过不断流、上游不可达 502。
+"""
+import io
+import json
+import threading
+import urllib.error
+
+import inferfabric.proxy.anthropic_cloud_bridge as bridge
+from inferfabric.cloud_discovery import CloudModel, ProviderConfig
+
+
+class FakeHandler:
+    def __init__(self):
+        self.json_writes = []
+        self.wfile = io.BytesIO()
+        self.resp_headers = []
+        self.status = None
+
+    def send_response(self, code):
+        self.status = code
+
+    def send_header(self, k, v):
+        self.resp_headers.append((k, v))
+
+    def end_headers(self):
+        pass
+
+    def _send_json(self, payload, status, extra_headers=None):
+        self.json_writes.append((payload, status))
+
+
+class FakeResp:
+    def __init__(self, status=200, body=b"", chunks=None):
+        self.status = status
+        self._body = body
+        self._chunks = chunks
+        self.closed = False
+
+    def read(self, n=-1):
+        if self._chunks is not None:
+            return self._chunks.pop(0) if self._chunks else b""
+        return self._body
+
+    def close(self):
+        self.closed = True
+
+
+def _provider(**kw):
+    kw.setdefault("name", "prov")
+    kw.setdefault("openai_base", "https://up.example/v1")
+    kw.setdefault("api_key", "cfg-key")
+    return ProviderConfig(**kw)
+
+
+def _cm(model_id="vendor/m1"):
+    return CloudModel(model_id=model_id, provider="prov")
+
+
+def _patch(monkeypatch, resp):
+    calls = {}
+
+    def seam(url, body, headers, timeout):
+        calls.update(url=url, body=body, headers=headers, timeout=timeout)
+        return resp
+
+    monkeypatch.setattr(bridge, "_post_cloud_openai", seam)
+    return calls
+
+
+OPENAI_OK = {
+    "id": "chatcmpl-1", "object": "chat.completion", "model": "vendor/m1",
+    "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"},
+                 "finish_reason": "stop"}],
+    "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+}
+
+
+# ── 非流式 ────────────────────────────────────────────────────────────
+
+def test_nonstream_translate_and_model_id_passthrough(monkeypatch):
+    calls = _patch(monkeypatch, FakeResp(body=json.dumps(OPENAI_OK).encode()))
+    h = FakeHandler()
+    data = {"model": "m1", "max_tokens": 64, "messages": [{"role": "user", "content": "yo"}]}
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, data, _provider(), _cm(), original_model="m1")
+
+    assert calls["url"] == "https://up.example/v1/chat/completions"
+    assert calls["body"]["model"] == "vendor/m1"          # 上游真实 id，斜杠原样
+    assert calls["body"]["messages"][0]["role"] == "user"  # anthropic→openai 翻译发生
+    assert calls["headers"]["Authorization"] == "Bearer cfg-key"
+    payload, status = h.json_writes[0]
+    assert status == 200
+    assert payload["role"] == "assistant"
+    assert result.status == 200 and result.committed is True
+    assert result.usage.get("prompt_tokens") == 5
+    assert result.usage.get("completion_tokens") == 2
+
+
+def test_nonstream_no_usage_field(monkeypatch):
+    body = dict(OPENAI_OK)
+    body.pop("usage")
+    _patch(monkeypatch, FakeResp(body=json.dumps(body).encode()))
+    h = FakeHandler()
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, {"model": "m1", "messages": []}, _provider(), _cm())
+    assert result.status == 200
+    assert result.usage == {}
+
+
+# ── 流式 ──────────────────────────────────────────────────────────────
+
+def _sse(*frames):
+    return [b"data: " + json.dumps(f).encode() + b"\n\n" for f in frames]
+
+
+def test_stream_translate_events(monkeypatch):
+    chunks = _sse({"choices": [{"delta": {"role": "assistant"}}]},
+                  {"choices": [{"delta": {"content": "He"}}]},
+                  {"choices": [{"delta": {"content": "llo"}}]},
+                  {"choices": [{"delta": {}, "finish_reason": "stop"}]})
+    chunks.append(b"data: [DONE]\n\n")
+    _patch(monkeypatch, FakeResp(chunks=chunks))
+    h = FakeHandler()
+    data = {"model": "m1", "max_tokens": 64, "stream": True,
+            "messages": [{"role": "user", "content": "yo"}]}
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, data, _provider(), _cm(), original_model="m1")
+
+    assert result.status == 200 and result.committed is True
+    assert ("Content-Type", "text/event-stream") in h.resp_headers
+    out = h.wfile.getvalue()
+    assert b"event: message_start" in out
+    assert b"event: content_block_delta" in out
+    assert b"He" in out and b"llo" in out
+    assert b"event: message_stop" in out
+
+
+def test_stream_malformed_frame_skipped(monkeypatch):
+    chunks = [b"data: not-json\n\n"]
+    chunks += _sse({"choices": [{"delta": {"content": "ok"}}]},
+                   {"choices": [{"delta": {}, "finish_reason": "stop"}]})
+    chunks.append(b"data: [DONE]\n\n")
+    _patch(monkeypatch, FakeResp(chunks=chunks))
+    h = FakeHandler()
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, {"model": "m1", "stream": True, "messages": []}, _provider(), _cm())
+    out = h.wfile.getvalue()
+    assert result.status == 200
+    assert b"event: message_stop" in out            # 坏帧跳过，消息仍正常收尾
+    assert b"event: message_start" in out
+
+
+# ── 错误路径 ──────────────────────────────────────────────────────────
+
+def test_upstream_error_status_passthrough(monkeypatch):
+    _patch(monkeypatch, FakeResp(status=500, body=b'{"error":{"message":"boom"}}'))
+    h = FakeHandler()
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, {"model": "m1", "messages": []}, _provider(), _cm())
+    payload, status = h.json_writes[0]
+    assert status == 500
+    assert payload["type"] == "error"
+    assert result.status == 500 and result.committed is True
+    assert "boom" in (result.error or "")
+
+
+def test_upstream_httperror_passthrough(monkeypatch):
+    # 生产语义：urlopen 对 4xx/5xx 抛 HTTPError（响应对象）——状态码透传不降级 502
+    def seam(url, body, headers, timeout):
+        raise urllib.error.HTTPError(
+            url, 429, "Too Many Requests", {},
+            io.BytesIO(b'{"error":{"message":"rate limited"}}'))
+
+    monkeypatch.setattr(bridge, "_post_cloud_openai", seam)
+    h = FakeHandler()
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, {"model": "m1", "messages": []}, _provider(), _cm())
+    payload, status = h.json_writes[0]
+    assert status == 429
+    assert payload["type"] == "error"
+    assert result.status == 429
+    assert "rate limited" in (result.error or "")
+
+
+def test_upstream_unreachable_502(monkeypatch):
+    def seam(url, body, headers, timeout):
+        raise urllib.error.URLError("conn refused")
+
+    monkeypatch.setattr(bridge, "_post_cloud_openai", seam)
+    h = FakeHandler()
+    result = bridge.forward_anthropic_via_cloud_openai(
+        h, {"model": "m1", "messages": []}, _provider(), _cm())
+    payload, status = h.json_writes[0]
+    assert status == 502
+    assert payload["type"] == "error"
+    assert result.status == 502 and result.committed is True
