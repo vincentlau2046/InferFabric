@@ -135,9 +135,17 @@ def _frame_payloads(frame: bytes, complete: bool):
 
 
 def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
-                                       original_model=None) -> CloudResult:
+                                       original_model=None,
+                                       suppress_client_errors: bool = False,
+                                       timeout: float | None = None) -> CloudResult:
     """Anthropic 体 → 云端 openai_base 转换旁路。响应已写回 handler，
-    返回 CloudResult 供 RequestLog（route=cloud:<provider>）。"""
+    返回 CloudResult 供 RequestLog（route=cloud:<provider>）。
+
+    7.12.48 池桥修复：``suppress_client_errors``（镜像 forward_to_cloud
+    「失败不写客户端」契约）—— 池分发复用桥时，失败候选不得预写错误
+    信封（池层统一发一次信封）；CloudResult 照常携带 status/error/
+    retry_after 供池层决策。``timeout``（秒）覆盖 provider_cfg.timeout，
+    传导池层剩余预算；None = 沿用 provider 配置。"""
     start = time.monotonic()
     display_model = original_model or data.get("model", "")
 
@@ -145,11 +153,16 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
         return CloudResult(status=status, committed=True,
                            duration_ms=(time.monotonic() - start) * 1000, **kw)
 
+    def _client_error(status: int, message: str) -> None:
+        """提交前错误写回（suppress 模式静默 —— 池层统一写信封）。"""
+        if not suppress_client_errors:
+            _anthropic_error(handler, status, message)
+
     try:
         openai_body = anthropic_to_openai_request(sanitize_anthropic_body(data))
     except Exception as e:
         log.warning("anthropic_cloud_bridge translate failed: %s", e)
-        _anthropic_error(handler, 400, f"bad anthropic request: {e}")
+        _client_error(400, f"bad anthropic request: {e}")
         return _result(400, error=f"bad anthropic request: {e}")
 
     # 上游真实模型 id（短名→model_id 映射由注册表解析，斜杠前缀原样透传）
@@ -163,7 +176,8 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
             configured_api_key=provider_cfg.api_key),
         "User-Agent": _CLOUD_UA,
     }
-    timeout = provider_cfg.timeout or 600
+    if timeout is None:
+        timeout = provider_cfg.timeout or 600
 
     try:
         resp = _post_cloud_openai(url, openai_body, headers, timeout)
@@ -172,7 +186,7 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
     except Exception as e:
         log.warning("anthropic_cloud_bridge upstream connect failed (%s): %s",
                     provider_cfg.name, e)
-        _anthropic_error(handler, 502, f"upstream unreachable: {e}")
+        _client_error(502, f"upstream unreachable: {e}")
         return _result(502, error=f"upstream unreachable: {e}")
 
     if resp.status != 200:
@@ -193,7 +207,7 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
         log.warning("anthropic_cloud_bridge upstream %s: %s",
                     resp.status, err_body[:200])
         msg = f"upstream {resp.status}: {err_body[:500]}"
-        _anthropic_error(handler, resp.status, msg)
+        _client_error(resp.status, msg)
         return _result(resp.status, error=msg, retry_after=retry_after)
 
     if not streaming:
@@ -202,7 +216,7 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
         except Exception as e:
             resp.close()
             msg = f"upstream read failed: {e}"
-            _anthropic_error(handler, 502, msg)
+            _client_error(502, msg)
             return _result(502, error=msg)
         finally:
             try:
@@ -210,12 +224,12 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
             except Exception:
                 pass
         if len(raw) > _MAX_BODY_BYTES:
-            _anthropic_error(handler, 502, "upstream body too large")
+            _client_error(502, "upstream body too large")
             return _result(502, error="upstream body too large")
         try:
             oai = json.loads(raw)
         except Exception:
-            _anthropic_error(handler, 502, "bad upstream JSON")
+            _client_error(502, "bad upstream JSON")
             return _result(502, error="bad upstream JSON")
         # 终审 I3：200 必须是补全形状 —— JSON 数组/错误对象/空 choices
         # 一律 502，绝不译成空成功消息
@@ -226,7 +240,7 @@ def forward_anthropic_via_cloud_openai(handler, data, provider_cfg, cloud_model,
                 msg = f"upstream 200 with error object: {detail}"
             else:
                 msg = "upstream returned non-completion payload"
-            _anthropic_error(handler, 502, msg)
+            _client_error(502, msg)
             return _result(502, error=msg)
         anth = openai_to_anthropic_response(oai, model=display_model)
         handler._send_json(anth, 200)

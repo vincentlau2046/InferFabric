@@ -248,18 +248,28 @@ class TestCloudSlashModelId:
                            ("opencodex", "atlaswork/gpt-6.2-sol")}
 
 
-class TestCloudPoolNativeProtocols:
-    """终审 I4：池执行走 forwarder 原生转发（无转换桥）—— 池协议必须按
-    上游原生端点宣告，转换派生的 anthropic_available 只属于 /v1/messages
-    网关入口；接入开关关闭时原生 anthropic 一并拒绝（审查焦点 #2）。"""
+class TestCloudPoolProtocols:
+    """7.12.48 池桥修复（用户裁决：48 的 anthropic 语义必须到达池层）——
+    池分发对 openai-only 上游同样经转换桥执行 anthropic（与 /v1/messages
+    直连同语义），目录声明随之按模型 anthropic_available 宣告（取代终审
+    I4 的「池只按原生端点宣告」——该前提以池分发接桥为前提成立）；
+    接入开关关闭（anthropic_available=False）时原生 anthropic 一并拒绝。"""
 
-    def test_openai_only_provider_not_advertised_anthropic(self):
+    def test_openai_only_advertised_anthropic_via_bridge(self):
         from inferfabric.cloud_discovery import ProviderConfig
         pm = CatalogPM(cloud_models={"p/conv-m": _make_cm(model_id="conv-m", provider="p")})
         pm.cloud.providers = {"p": ProviderConfig(name="p", openai_base="https://x/v1")}
         entry = build_catalog(pm)["cloud"][0]
-        assert entry["protocols"] == ["openai"], \
-            "转换派生可用性被宣告成池协议 —— 候选可选而不可执行"
+        assert entry["protocols"] == ["openai", "anthropic"], (
+            "openai-only 上游经转换桥可执行 anthropic —— 池声明必须与执行能力一致")
+
+    def test_openai_only_access_off_not_advertised(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        cm = _make_cm(model_id="conv-m", provider="p", anthropic=False)
+        pm = CatalogPM(cloud_models={"p/conv-m": cm})
+        pm.cloud.providers = {"p": ProviderConfig(name="p", openai_base="https://x/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert entry["protocols"] == ["openai"]
 
     def test_native_anthropic_advertised(self):
         from inferfabric.cloud_discovery import ProviderConfig
@@ -271,8 +281,7 @@ class TestCloudPoolNativeProtocols:
 
     def test_access_off_refused_even_with_native_anthropic(self):
         from inferfabric.cloud_discovery import ProviderConfig
-        cm = _make_cm(model_id="off-m", provider="p")
-        cm.anthropic_access = False
+        cm = _make_cm(model_id="off-m", provider="p", anthropic=False)
         pm = CatalogPM(cloud_models={"p/off-m": cm})
         pm.cloud.providers = {"p": ProviderConfig(name="p",
                                                   anthropic_base="https://x-ant/v1")}

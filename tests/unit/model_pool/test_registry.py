@@ -35,14 +35,17 @@ def _raw_config(revision=0):
 
 
 def _make_registry(tmp_path, known_local=None, known_providers=None,
-                   local_protocols=None):
+                   local_protocols=None, provider_route=None,
+                   cloud_protocols=None):
     return PoolRegistry(
         config_path=tmp_path / "model_pools.yaml",
         evidence_path=tmp_path / "evidence.json",
         known_local=known_local if known_local is not None else {"qwen-small"},
         known_providers=known_providers if known_providers is not None else {"prov_a"},
         provider_base=lambda p: "https://base/v1" if p == "prov_a" else "",
+        provider_route=provider_route,
         local_protocols=local_protocols,
+        cloud_protocols=cloud_protocols,
     )
 
 
@@ -268,3 +271,51 @@ class TestCASUpdate:
         assert reg.reload_from_disk() is False
         assert "fast" in reg.snapshot().pools
         assert reg.snapshot().revision == 1
+
+
+class TestCloudDeclaredSelfHeal:
+    """7.12.48 池桥修复：云候选的 DECLARED 基线按模型实时协议能力重铸
+    （cloud_protocols 回调，proxy_manager 接 CloudDiscovery；与 local
+    引擎映射自愈同构）。存量配置里转换桥上线前的 declared_protocols
+    （openai-only）免迁移自愈；映射是声明的唯一权威源，收窄方向同样
+    生效（接入关 → 收窄到 openai）。"""
+
+    def _cfg(self, declared):
+        return {"schema_version": 1, "pools": {"flash": {
+            "enabled": True,
+            "allowed_locations": ["cloud", "local"],
+            "candidates": [{"id": "c-h", "priority": 1, "kind": "cloud",
+                            "provider": "prov_a", "model_id": "conv-m",
+                            "declared_protocols": list(declared)}],
+        }}}
+
+    def test_cloud_declared_rederived_from_live_capability(self, tmp_path):
+        reg = _make_registry(
+            tmp_path,
+            provider_route=lambda p: {"openai_base": "https://x/v1",
+                                      "anthropic_base": ""},
+            cloud_protocols=lambda p, m: ["openai", "anthropic"])
+        reg.update(self._cfg(["openai"]), expected_revision=0)
+        rc = reg.snapshot().pools["flash"].candidates[0]
+        assert rc.evidence["openai"].state == EvidenceState.DECLARED
+        assert rc.evidence["anthropic"].state == EvidenceState.DECLARED, (
+            "转换桥上线前存盘的 openai-only 声明不得钉死 anthropic 证据")
+
+    def test_cloud_rederive_narrows_on_access_off(self, tmp_path):
+        reg = _make_registry(
+            tmp_path,
+            provider_route=lambda p: {"openai_base": "https://x/v1",
+                                      "anthropic_base": "https://ant/v1"},
+            cloud_protocols=lambda p, m: ["openai"])
+        reg.update(self._cfg(["openai", "anthropic"]), expected_revision=0)
+        rc = reg.snapshot().pools["flash"].candidates[0]
+        assert rc.evidence["openai"].state == EvidenceState.DECLARED
+        assert "anthropic" not in rc.evidence, (
+            "接入关闭时实时能力收窄声明 — 不得保留过期 anthropic 证据")
+
+    def test_cloud_no_callback_keeps_stored_declaration(self, tmp_path):
+        reg = _make_registry(tmp_path)   # 无 cloud_protocols 回调（旧部署）
+        reg.update(self._cfg(["openai"]), expected_revision=0)
+        rc = reg.snapshot().pools["flash"].candidates[0]
+        assert rc.evidence["openai"].state == EvidenceState.DECLARED
+        assert "anthropic" not in rc.evidence

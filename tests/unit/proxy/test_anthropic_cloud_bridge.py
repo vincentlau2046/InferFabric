@@ -217,3 +217,75 @@ def test_upstream_unreachable_502(monkeypatch):
     assert status == 502
     assert payload["type"] == "error"
     assert result.status == 502 and result.committed is True
+
+
+class TestBridgeSuppress:
+    """7.12.48 池桥修复：suppress_client_errors 契约（镜像 forward_to_cloud
+    「失败不写客户端」）—— 池分发复用桥时，失败候选不得预写错误信封；
+    CloudResult 照常携带状态/Retry-After 供池层决策。timeout 参数对齐
+    forward_to_cloud 的剩余预算传导。"""
+
+    def test_suppress_silences_upstream_httperror(self, monkeypatch):
+        def seam(url, body, headers, timeout):
+            raise urllib.error.HTTPError(
+                url, 429, "Too Many Requests", {"Retry-After": "5"},
+                io.BytesIO(b'{"error":{"message":"rate limited"}}'))
+        monkeypatch.setattr(bridge, "_post_cloud_openai", seam)
+        h = FakeHandler()
+        result = bridge.forward_anthropic_via_cloud_openai(
+            h, {"model": "m1", "messages": []}, _provider(), _cm(),
+            suppress_client_errors=True)
+        assert h.json_writes == [], "suppress 模式不得写客户端错误信封"
+        assert result.status == 429
+        assert result.retry_after == 5.0
+        assert "rate limited" in (result.error or "")
+
+    def test_suppress_silences_translate_400(self, monkeypatch):
+        h = FakeHandler()
+        result = bridge.forward_anthropic_via_cloud_openai(
+            h, {"model": "m1", "messages": 42}, _provider(), _cm(),
+            suppress_client_errors=True)
+        assert h.json_writes == []
+        assert result.status == 400
+        assert result.error
+
+    def test_suppress_silences_unreachable_502(self, monkeypatch):
+        def seam(url, body, headers, timeout):
+            raise urllib.error.URLError("conn refused")
+        monkeypatch.setattr(bridge, "_post_cloud_openai", seam)
+        h = FakeHandler()
+        result = bridge.forward_anthropic_via_cloud_openai(
+            h, {"model": "m1", "messages": []}, _provider(), _cm(),
+            suppress_client_errors=True)
+        assert h.json_writes == []
+        assert result.status == 502
+
+    def test_suppress_silences_bad_upstream_json(self, monkeypatch):
+        _patch(monkeypatch, FakeResp(status=200, body=b"not json"))
+        h = FakeHandler()
+        result = bridge.forward_anthropic_via_cloud_openai(
+            h, {"model": "m1", "messages": []}, _provider(), _cm(),
+            suppress_client_errors=True)
+        assert h.json_writes == []
+        assert result.status == 502
+
+    def test_timeout_param_overrides_provider(self, monkeypatch):
+        calls = _patch(monkeypatch, FakeResp(
+            status=200, body=json.dumps(
+                {"choices": [{"message": {"role": "assistant", "content": "ok"},
+                              "finish_reason": "stop"}]}).encode()))
+        h = FakeHandler()
+        bridge.forward_anthropic_via_cloud_openai(
+            h, {"model": "m1", "messages": []}, _provider(), _cm(),
+            timeout=12.5)
+        assert calls["timeout"] == 12.5
+
+    def test_default_no_suppress_writes_client(self, monkeypatch):
+        def seam(url, body, headers, timeout):
+            raise urllib.error.URLError("conn refused")
+        monkeypatch.setattr(bridge, "_post_cloud_openai", seam)
+        h = FakeHandler()
+        result = bridge.forward_anthropic_via_cloud_openai(
+            h, {"model": "m1", "messages": []}, _provider(), _cm())
+        assert len(h.json_writes) == 1, "缺省（直连路径）保持错误直写客户端"
+        assert result.status == 502
