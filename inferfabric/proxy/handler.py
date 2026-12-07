@@ -45,6 +45,39 @@ from inferfabric.jobs import JobRegistry
 _JOB_REGISTRY = JobRegistry()
 
 
+def dispatch_cloud_anthropic(handler, data, provider_cfg, cloud_model,
+                             original_model=None):
+    """/v1/messages 云路由三分叉（release/7.12.48 F2c，SPEC §4-F2）。
+
+    - 接入开 ∧ provider.anthropic_base → forward_to_cloud 直连（现状透传）；
+    - 接入开 ∧ 仅 openai_base → anthropic_cloud_bridge 协议转换（openai-only 上游）；
+    - 其余（接入关 / 无上游端点）→ 显式 501 + hint，绝不静默转换或回退。
+
+    返回 CloudResult 供 RequestLog（route=cloud:<provider> 由调用方记）。
+    """
+    if cloud_model.anthropic_access and provider_cfg.anthropic_base:
+        return forwarder.forward_to_cloud(
+            handler, data, provider_cfg, cloud_model,
+            protocol="anthropic", original_model=original_model)
+    if cloud_model.anthropic_access and provider_cfg.openai_base:
+        from inferfabric.proxy.anthropic_cloud_bridge import (
+            forward_anthropic_via_cloud_openai)
+        return forward_anthropic_via_cloud_openai(
+            handler, data, provider_cfg, cloud_model,
+            original_model=original_model)
+    if provider_cfg.anthropic_base or provider_cfg.openai_base:
+        err = (f"Anthropic access disabled for "
+               f"{provider_cfg.name}/{cloud_model.model_id}")
+        hint = ("该模型已关闭 Anthropic 接入；如需 Claude Code 接入，"
+                "请在提供方模型设置中开启「Anthropic 接入」")
+    else:
+        err = f"Provider {provider_cfg.name} has no endpoint configured"
+        hint = "该 provider 未配置任何上游端点（openai_base / anthropic_base）"
+    handler._send_json({"error": err, "hint": hint}, 501)
+    # committed=False 对齐 forward_to_cloud 501 既有约定（非上游交付）
+    return forwarder.CloudResult(status=501, error=err, committed=False)
+
+
 def _job_route(h, pm):
     """GET /admin/jobs/{job_id} — 单任务状态查询（动态段）。"""
     from urllib.parse import urlparse
@@ -1028,9 +1061,9 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 if provider_cfg and cloud_model:
                     log.info("/v1/messages → CLOUD %s [%s] [model=%s]",
                              provider_name, "anthropic", requested_model)
-                    result = forwarder.forward_to_cloud(
+                    result = dispatch_cloud_anthropic(
                         self, data, provider_cfg, cloud_model,
-                        protocol="anthropic", original_model=original_model,
+                        original_model=original_model,
                     )
                     pm.logger.log(RequestLog(
                         model=original_model or requested_model, status=result.status, route=f"cloud:{provider_name}",
