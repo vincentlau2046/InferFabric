@@ -15,7 +15,11 @@
 providers:
   huawei-api:
     openai_base: "https://<your-apig-endpoint>/v1"   # 你的 MaaS 网关端点（控制台获取）
-    api_key: "<your-key>"                            # 也可留空，用 IFF_HUAWEI_API_KEY 环境变量
+    api_key: "${IFF_HUAWEI_API_KEY}"                 # ${VAR} 引用（推荐）：env 缺失时
+                                                     # 空key 401 语义、引用留档，env 后补
+                                                     # 重启即生效；密钥值永不入仓
+    discovery:                                       # 手填清单则显式关（缺省开）
+      enabled: false
     enabled_models:
       - "<short-name>"                               # 注册表短名（网关内调用名）
     models:
@@ -27,7 +31,8 @@ providers:
 说明：
 
 - `models` 的键是**注册表短名**（调用名），`model_id` 是**上游真实 ID**（转发时由网关覆写请求 `model` 字段）；二者不同时按此映射。
-- 端点若实现 OpenAI `GET /models`，可在提供方设置打开「自动发现」代替手填清单；预设缺省 `discovery: false`。
+- `api_key` 推荐写 `${IFF_HUAWEI_API_KEY}` 引用而非裸值：加载时 env 缺失 → 运行期空 key（既有 401 语义）且引用在 save 往返中保留；env 补齐后重启生效。
+- 端点若实现 OpenAI `GET /models`，可打开「自动发现」代替手填清单；手填清单请显式写 `discovery: {enabled: false}`（嵌套键，关闭状态 save 往返保持）。
 
 ## 3. Anthropic 接入（Claude Code 等接入端）
 
