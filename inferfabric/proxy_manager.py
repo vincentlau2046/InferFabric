@@ -163,6 +163,7 @@ class ProxyManager:
             known_providers=lambda: set(self.cloud.providers or ()),
             provider_route=self._provider_route_urls,
             local_protocols=self._local_protocols,
+            cloud_protocols=self._cloud_protocols,
         )
         self.pool_registry.load()
         # P2：上游凭证错误（401/403）的端点冷却（内存，进程内；
@@ -219,6 +220,14 @@ class ProxyManager:
             if m.served_name == served_name:
                 return local_protocols_for_engine(m.type)
         return None
+
+    def _cloud_protocols(self, provider: str, model_id: str) -> "list[str] | None":
+        """registry 存量自愈回调（7.12.48 池桥修复）：云候选 (provider,
+        model_id) → 实时协议声明。与目录同源（catalog.cloud_protocols_for，
+        anthropic 按模型 anthropic_available —— 含转换桥派生），让转换桥
+        上线前的存量 openai-only 声明免迁移自愈；接入关 → 收窄。"""
+        from inferfabric.model_pool.catalog import cloud_protocols_for
+        return cloud_protocols_for(self.cloud, provider, model_id)
 
     def new_request_id(self) -> str:
         """Generate a unique, thread-safe request ID for logging.

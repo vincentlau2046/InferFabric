@@ -246,3 +246,44 @@ class TestCloudSlashModelId:
                    build_catalog(self._pm())["cloud"]}
         assert entries == {("opencodex", "kimi/k3.1-pro"),
                            ("opencodex", "atlaswork/gpt-6.2-sol")}
+
+
+class TestCloudPoolProtocols:
+    """7.12.48 池桥修复（用户裁决：48 的 anthropic 语义必须到达池层）——
+    池分发对 openai-only 上游同样经转换桥执行 anthropic（与 /v1/messages
+    直连同语义），目录声明随之按模型 anthropic_available 宣告（取代终审
+    I4 的「池只按原生端点宣告」——该前提以池分发接桥为前提成立）；
+    接入开关关闭（anthropic_available=False）时原生 anthropic 一并拒绝。"""
+
+    def test_openai_only_advertised_anthropic_via_bridge(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        pm = CatalogPM(cloud_models={"p/conv-m": _make_cm(model_id="conv-m", provider="p")})
+        pm.cloud.providers = {"p": ProviderConfig(name="p", openai_base="https://x/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert entry["protocols"] == ["openai", "anthropic"], (
+            "openai-only 上游经转换桥可执行 anthropic —— 池声明必须与执行能力一致")
+
+    def test_openai_only_access_off_not_advertised(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        cm = _make_cm(model_id="conv-m", provider="p", anthropic=False)
+        pm = CatalogPM(cloud_models={"p/conv-m": cm})
+        pm.cloud.providers = {"p": ProviderConfig(name="p", openai_base="https://x/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert entry["protocols"] == ["openai"]
+
+    def test_native_anthropic_advertised(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        pm = CatalogPM(cloud_models={"p/dual-m": _make_cm(model_id="dual-m", provider="p")})
+        pm.cloud.providers = {"p": ProviderConfig(
+            name="p", openai_base="https://x/v1", anthropic_base="https://x-ant/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert entry["protocols"] == ["openai", "anthropic"]
+
+    def test_access_off_refused_even_with_native_anthropic(self):
+        from inferfabric.cloud_discovery import ProviderConfig
+        cm = _make_cm(model_id="off-m", provider="p", anthropic=False)
+        pm = CatalogPM(cloud_models={"p/off-m": cm})
+        pm.cloud.providers = {"p": ProviderConfig(name="p",
+                                                  anthropic_base="https://x-ant/v1")}
+        entry = build_catalog(pm)["cloud"][0]
+        assert "anthropic" not in entry["protocols"]

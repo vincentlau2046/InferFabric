@@ -246,6 +246,7 @@ class TestProviderModelsGET:
         # 属性键同样恒输出 None 三态（#18 评审 B1 — 属性浮窗回填源；
         # 7.12.30 增 price_cache_hit 第五属性键）
         assert p["model_specs"] == [{"id": "my-custom-glm", "manual": True,
+                                     "anthropic": True,
                                      "supports_vision": None, "supports_tools": None,
                                      "context_window": None, "max_output_tokens": None,
                                      "price_input": None, "price_output": None,
@@ -387,3 +388,75 @@ class TestGlobalModelsSlashModelId:
         ids = [m["id"] for m in data["models"]]
         assert set(ids) == {"kimi/k3", "kimi/k3.1-pro", "kimi/k3[1m]", "glm-5"}
         assert len(ids) == len(set(ids)), "双键注册不得造成全局列表重复条目"
+
+
+class TestAnthropicAccess:
+    """release/7.12.48：模型级 Anthropic 接入开关（tag + GET 载荷）。
+
+    语义与能力三态不同：false 是持久约束必须落盘；True 回缺省（删键）。
+    缺省开（存量 spec 无键 = 开，Claude Code 即插即用）。
+    """
+
+    def test_tag_anthropic_false_persists_and_rebuilds(self, tmp_path):
+        pm, cd, cfg = _make_pm(tmp_path)
+        cd.enable_model("openai-x", "glm-5")
+        h = _make_handler("POST", {"provider": "openai-x", "action": "tag",
+                                   "model": "glm-5", "anthropic": False})
+        h._handle_cloud_provider_models(pm)
+        data, status = _last_sent(h)
+        assert status == 200, data
+        # spec / YAML / 注册表三方一致
+        assert cd.providers["openai-x"].model_specs["glm-5"]["anthropic"] is False
+        assert cd.cloud_models["glm-5"].anthropic_access is False
+        assert cd.cloud_models["glm-5"].anthropic_available is False
+        saved = yaml.safe_load(cfg.read_text())
+        assert saved["providers"]["openai-x"]["models"]["glm-5"]["anthropic"] is False
+
+    def test_tag_anthropic_true_back_to_default(self, tmp_path):
+        pm, cd, cfg = _make_pm(tmp_path)
+        cd.update_model_spec("openai-x", "glm-5", {"anthropic": False})
+        h = _make_handler("POST", {"provider": "openai-x", "action": "tag",
+                                   "model": "glm-5", "anthropic": True})
+        h._handle_cloud_provider_models(pm)
+        data, status = _last_sent(h)
+        assert status == 200, data
+        assert "anthropic" not in cd.providers["openai-x"].model_specs["glm-5"]
+        assert cd.cloud_models["glm-5"].anthropic_access is True
+
+    def test_add_and_enable_honor_anthropic_false(self, tmp_path):
+        # 终审 C2：add/enable 端点必须先应用后发布 —— 此前 add 把 anthropic
+        # 丢进能力过滤集、enable 收下不落地，显式拒绝被 200 吞掉
+        pm, cd, cfg = _make_pm(tmp_path)
+        h = _make_handler("POST", {"provider": "openai-x", "action": "add",
+                                   "model": "glm-5", "anthropic": False})
+        h._handle_cloud_provider_models(pm)
+        data, status = _last_sent(h)
+        assert status == 200, data
+        assert cd.cloud_models["glm-5"].anthropic_access is False
+        assert cd.cloud_models["glm-5"].anthropic_available is False
+        # 复位回缺省后，enable 带 anthropic: False 同样强制生效
+        h = _make_handler("POST", {"provider": "openai-x", "action": "tag",
+                                   "model": "glm-5", "anthropic": True})
+        h._handle_cloud_provider_models(pm)
+        assert cd.cloud_models["glm-5"].anthropic_access is True
+        h = _make_handler("POST", {"provider": "openai-x", "action": "enable",
+                                   "model": "glm-5", "anthropic": False})
+        h._handle_cloud_provider_models(pm)
+        data, status = _last_sent(h)
+        assert status == 200, data
+        assert cd.cloud_models["glm-5"].anthropic_access is False
+        assert cd.cloud_models["glm-5"].anthropic_available is False
+
+    def test_get_model_specs_expose_anthropic_default_true(self, tmp_path):
+        pm, cd, cfg = _make_pm(tmp_path)
+        cd.add_manual_model("openai-x", "m-a")
+        h = _make_handler("GET", {})
+        h.path = "/admin/cloud/providers"
+        h._handle_cloud_providers(pm)
+        data, status = _last_sent(h)
+        assert status == 200
+        p = next(x for x in data["providers"] if x["name"] == "openai-x")
+        spec = next(s for s in p["model_specs"] if s["id"] == "m-a")
+        assert spec["anthropic"] is True     # 回填源恒 bool（缺省开）
+        m = next(x for x in data["models"] if x["id"] == "m-a")
+        assert m["anthropic_access"] is True

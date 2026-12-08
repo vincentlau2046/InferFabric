@@ -226,10 +226,12 @@ class TestCloudDiscoveryDiscover:
         cands = cd.get_candidates("test-provider")
         assert len(cands) == 4
         for m in cands:
-            assert m.anthropic_available is False
-        # 勾选后注册表出现，且 anthropic_available 仍为 False
+            # release/7.12.48 语义翻转：openai-only + 接入缺省开 → 网关可服务
+            # /v1/messages（anthropic_cloud_bridge 转换），不再绑 anthropic_base
+            assert m.anthropic_available is True
+        # 勾选后注册表出现，接入缺省开 → 仍可服务（转换桥接管）
         cd.enable_model("test-provider", "deepseek-v4-flash")
-        assert cd.cloud_models["deepseek-v4-flash"].anthropic_available is False
+        assert cd.cloud_models["deepseek-v4-flash"].anthropic_available is True
 
     def test_discover_provider_down(self, tmp_path):
         """Provider 不可达时返回空列表，不抛异常。"""

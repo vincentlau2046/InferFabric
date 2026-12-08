@@ -335,3 +335,116 @@ class TestParallelToolUseFailover:
         assert body["type"] == "error"
         assert body["error"]["type"] == "overloaded_error"
         assert any(k.lower() == "retry-after" for k in (h.sent[-1][2] or {}))
+
+
+class TestPoolAnthropicBridge:
+    """7.12.48 池桥修复：openai-only 云候选的 anthropic 请求经转换桥执行
+    （终审 I4 的「池执行无桥」前提随池分发接桥失效）——声明语义
+    （catalog/registry）与执行能力（dispatch）必须一致，否则 Claude Code
+    的池路由恒 no_evidence / 可选而不可执行。"""
+
+    def _cfg_bridge(self):
+        cfg = _raw_config()
+        cfg["pools"]["flash"]["candidates"] = [
+            {"id": "cand-bridge-1", "kind": "cloud", "provider": "prov",
+             "model_id": "cloud-m", "priority": 1,
+             "declared_protocols": ["openai", "anthropic"]}]
+        cfg["pools"]["flash"]["allow_cross_location"] = True
+        return cfg
+
+    def _pm(self, registry, *, anthropic_available=True, anthropic_base=None,
+            openai_base="https://live/v1", timeout=None, api_key="k"):
+        cloud_model = SimpleNamespace(
+            model_id="cloud-m", provider="prov",
+            openai_available=True, anthropic_available=anthropic_available,
+            supports_tools=None, supports_vision=None,
+            context_window=None, contextWindow=None)
+        return FakePM(registry, active=set(),
+                      cloud_models={"prov/cloud-m": cloud_model},
+                      providers={"prov": SimpleNamespace(
+                          openai_base=openai_base,
+                          anthropic_base=anthropic_base,
+                          timeout=timeout, api_key=api_key)})
+
+    def _registry(self, tmp_path, *, openai_base="https://snap/v1"):
+        reg = PoolRegistry(
+            config_path=tmp_path / "model_pools.yaml",
+            evidence_path=tmp_path / "evidence.json",
+            known_local={"qwen-small"}, known_providers={"prov"},
+            provider_route=lambda p: {"openai_base": openai_base,
+                                      "anthropic_base": ""})
+        reg.update(self._cfg_bridge(), expected_revision=0)
+        return reg
+
+    def test_openai_only_bridges_anthropic(self, tmp_path, monkeypatch):
+        reg = self._registry(tmp_path)
+        calls = []
+
+        def fake_bridge(handler, data, provider_cfg, cloud_model,
+                        original_model=None, suppress_client_errors=False,
+                        timeout=None):
+            calls.append({"model": data.get("model"), "original": original_model,
+                          "suppress": suppress_client_errors, "timeout": timeout,
+                          "openai_base": provider_cfg.openai_base,
+                          "cloud_model": cloud_model})
+            return CloudResult(status=200, committed=True)
+
+        monkeypatch.setattr(dispatch, "forward_anthropic_via_cloud_openai",
+                            fake_bridge)
+        pm = self._pm(reg)
+        h = FakeMessagesHandler()
+        data = {"model": "fabric-flash",
+                "messages": [{"role": "user", "content": "hi"}]}
+        assert dispatch.handle_pool_messages(h, pm, data, "fabric-flash") is True
+        assert len(calls) == 1, "openai-only 候选的 anthropic 请求必须走转换桥"
+        c = calls[0]
+        assert c["model"] == "cloud-m"            # 物理模型 id
+        assert c["original"] == "fabric-flash"    # 逻辑名留原样
+        assert c["suppress"] is True              # 池 suppress 契约
+        assert c["timeout"] is not None           # 剩余预算传导
+        # 快照路由（终审 #5）：编译期 openai_base 覆盖 live 配置
+        assert c["openai_base"] == "https://snap/v1"
+        assert c["cloud_model"].model_id == "cloud-m"
+
+    def test_bridge_failure_single_pool_envelope(self, tmp_path, monkeypatch):
+        reg = self._registry(tmp_path)
+
+        def fake_bridge(handler, data, provider_cfg, cloud_model,
+                        original_model=None, suppress_client_errors=False,
+                        timeout=None):
+            # suppress 契约：失败不写客户端，CloudResult 带状态/Retry-After
+            assert handler.sent == []
+            return CloudResult(status=502, committed=False,
+                               error="upstream 502", retry_after=7.0)
+
+        monkeypatch.setattr(dispatch, "forward_anthropic_via_cloud_openai",
+                            fake_bridge)
+        pm = self._pm(reg)
+        h = FakeMessagesHandler()
+        data = {"model": "fabric-flash", "messages": []}
+        assert dispatch.handle_pool_messages(h, pm, data, "fabric-flash") is True
+        assert len(h.sent) == 1, "池错误信封恰一次（桥不得预写）"
+
+    def test_native_anthropic_not_bridged(self, tmp_path, monkeypatch):
+        reg = self._registry(tmp_path)
+        bridge_calls, native_calls = [], []
+
+        def fake_bridge(*a, **kw):
+            bridge_calls.append(a)
+            return CloudResult(status=200, committed=True)
+
+        def fake_cloud(handler, data, provider_cfg, cloud_model, protocol="openai",
+                       original_model=None, suppress_client_errors=False, timeout=None):
+            native_calls.append({"protocol": protocol})
+            return SimpleNamespace(status=200, usage={}, ttft_ms=None,
+                                   duration_ms=1.0, error=None)
+
+        monkeypatch.setattr(dispatch, "forward_anthropic_via_cloud_openai",
+                            fake_bridge)
+        monkeypatch.setattr(dispatch.forwarder, "forward_to_cloud", fake_cloud)
+        pm = self._pm(reg, anthropic_base="https://ant/v1")
+        h = FakeMessagesHandler()
+        data = {"model": "fabric-flash", "messages": []}
+        assert dispatch.handle_pool_messages(h, pm, data, "fabric-flash") is True
+        assert bridge_calls == [], "原生 anthropic 端点必须走 forwarder 直连，不过桥"
+        assert native_calls == [{"protocol": "anthropic"}]

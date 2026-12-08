@@ -125,3 +125,13 @@ def test_cloud_attrs_yaml_roundtrip(tmp_path):
         assert spec2.get(k) == spec1.get(k), \
             f"attribute {k!r} lost across save_config round-trip: " \
             f"{spec1.get(k)!r} -> {spec2.get(k)!r}"
+
+
+# ── release/7.12.48：模型级 Anthropic 接入开关（属性浮窗） ────────────
+
+def test_cloud_attrs_anthropic_toggle_contract():
+    src = _src("cloud.js")
+    # 开关复选框 + 缺省开回填 + 只发变更（changes.anthropic 走 tag POST）
+    assert "cpAttrs-anthropic" in src
+    assert "Anthropic 接入" in src
+    assert "changes.anthropic" in src

@@ -187,3 +187,47 @@ def test_output_remains_json_serializable_and_alternating():
     roles = [m["role"] for m in out["messages"]]
     assert roles == ["user", "assistant", "user"]
     assert out["messages"][2]["content"] == [{"type": "text", "text": "q2"}]
+
+
+# ── 7. 终审 I5a：字符串消息合并产物必须全是块（裸串 → 翻译层 400） ──────
+
+def test_merge_of_string_messages_yields_blocks_only():
+    from inferfabric.anthropic_translate import anthropic_to_openai_request
+    body = {
+        "model": "m",
+        "messages": [
+            {"role": "user", "content": "first"},
+            {"role": "user", "content": [
+                {"type": "tool_addition",
+                 "tool": {"definition": {"name": "t1", "input_schema": {}}}},
+                {"type": "text", "text": "second"},
+            ]},
+        ],
+    }
+    out = sanitize_anthropic_body(body)
+    merged = out["messages"][0]["content"]
+    assert isinstance(merged, list) and len(merged) == 2
+    for block in merged:
+        assert isinstance(block, dict) and block.get("type"), \
+            f"裸字符串进入合并产物: {block!r}"
+    # 翻译层可消费（此前在此抛错 → 桥 400）
+    oai = anthropic_to_openai_request(out)
+    assert oai["messages"][0]["content"]
+
+
+def test_merge_string_with_list_content_blocks():
+    body = {
+        "model": "m",
+        "messages": [
+            {"role": "assistant", "content": "plain string"},
+            {"role": "assistant", "content": [
+                {"type": "tool_addition",
+                 "tool": {"definition": {"name": "t1", "input_schema": {}}}},
+            ]},
+        ],
+    }
+    out = sanitize_anthropic_body(body)
+    # 第二条 content 移除后为空被丢弃 → 无合并发生，首条字符串原样
+    assert len(out["messages"]) == 1
+    assert out["messages"][0]["content"] == "plain string"
+    assert out["tools"][0]["name"] == "t1"

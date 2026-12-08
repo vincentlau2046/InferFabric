@@ -427,7 +427,27 @@ class TestStartupFloor:
         dual = cd.cloud_models["glm-5"]
         assert dual.openai_available is True and dual.anthropic_available is True
         only = cd.cloud_models["k3"]
-        assert only.openai_available is True and only.anthropic_available is False
+        # release/7.12.48 语义翻转：openai-only + 接入缺省开 → 可服务（转换桥）
+        assert only.openai_available is True and only.anthropic_available is True
+        assert only.anthropic_access is True
+
+    def test_startup_whitelist_anthropic_access_off(self, tmp_path):
+        # 接入显式关（spec anthropic: false）→ 不可服务，即便 openai_base 在
+        p = tmp_path / "cloud_provider.yaml"
+        _write_yaml(p, {
+            "providers": {
+                "openai-only": {
+                    "api_key": "sk-test",
+                    "openai_base": "https://api2.example.com/v1",
+                    "enabled_models": ["k3"],
+                    "models": {"k3": {"anthropic": False}},
+                },
+            }
+        })
+        cd = CloudDiscovery(p)
+        only = cd.cloud_models["k3"]
+        assert only.anthropic_access is False
+        assert only.anthropic_available is False
 
 
 class TestRebuildFloor:

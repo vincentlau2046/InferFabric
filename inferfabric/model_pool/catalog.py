@@ -62,6 +62,32 @@ def local_protocols_for_model(engine: str, anthropic_native: bool = False) -> li
     return protocols
 
 
+def cloud_protocols_for(cloud, provider: str, model_id: str) -> list[str]:
+    """云模型协议声明（目录 / 注册表自愈共用唯一权威源，7.12.48 池桥修复）。
+
+    anthropic 按模型 ``anthropic_available`` 宣告（= anthropic_access ∧
+    (anthropic_base ∨ openai_base)）：池分发对 openai-only 上游同样经转换
+    桥执行（model_pool.dispatch 与 /v1/messages 直连三分叉同语义），声明
+    必须与执行能力一致；接入开关关闭时原生 anthropic 一并拒绝。provider
+    配置不可见（旧测试替身/退化形态）→ 回退 cm 标志（原行为）。无可宣告
+    协议 → 至少 openai（老条目兜底）。
+    """
+    models = getattr(cloud, "cloud_models", None) or {}
+    cm = models.get("{}/{}".format(provider, model_id))
+    provider_cfg = (getattr(cloud, "providers", None) or {}).get(provider)
+    if provider_cfg is not None:
+        pairs = (
+            ("openai", bool(getattr(provider_cfg, "openai_base", ""))),
+            ("anthropic", bool(getattr(cm, "anthropic_available", False))),
+        )
+    else:
+        pairs = (
+            ("openai", getattr(cm, "openai_available", True)),
+            ("anthropic", getattr(cm, "anthropic_available", False)),
+        )
+    return [p for p, ok in pairs if ok] or ["openai"]
+
+
 def build_catalog(pm) -> dict:
     """构建候选目录（纯读，零副作用，不出网）。"""
     return {"local": _local_entries(pm), "cloud": _cloud_entries(pm)}
@@ -121,12 +147,11 @@ def _cloud_entries(pm) -> list[dict]:
         provider, model_id = cm.provider, cm.model_id
         if not provider or not model_id or key != "{}/{}".format(provider, model_id):
             continue
-        protocols = [p for p, ok in (
-            ("openai", getattr(cm, "openai_available", True)),
-            ("anthropic", getattr(cm, "anthropic_available", False)),
-        ) if ok]
-        if not protocols:
-            protocols = ["openai"]   # 至少声明 openai（无可用标志 = 老条目）
+        # 7.12.48 池桥修复：声明源统一到 cloud_protocols_for（anthropic 按
+        # 模型 anthropic_available —— 池分发对 openai-only 上游同样经转换桥
+        # 执行，取代终审 I4 的「池只按原生端点宣告」；I4 前提以池分发接桥
+        # 为前提成立。接入关闭 → anthropic_available=False → 不宣告）。
+        protocols = cloud_protocols_for(cloud, provider, model_id)
         # 7.9.0：vision 必须显式声明 — supports_vision is True 才算
         # vision-capable；supports_tools 与路由无关（tools 恒真不建模）
         out.append({

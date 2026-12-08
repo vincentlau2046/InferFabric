@@ -15,6 +15,9 @@ import logging
 import time
 
 from inferfabric import forwarder
+from inferfabric.proxy.anthropic_cloud_bridge import (
+    forward_anthropic_via_cloud_openai,
+)
 from inferfabric.model_pool.pool_forward import (
     AttemptResult,
     run_attempts,
@@ -660,11 +663,20 @@ def _attempt_cloud(handler, pm, data, *, protocol, model, pool, cand,
             error=f"cloud target '{c.provider}/{c.model_id}' unavailable")
 
     # 快照路由（终审 #5）：mid-flight 请求用编译期捕获的端点，不读 live
-    # provider 配置 — provider 热更新不得改变已选中候选的目标
-    snap_base = (cand.route or {}).get(f"{protocol}_base") if cand.route else None
+    # provider 配置 — provider 热更新不得改变已选中候选的目标。
+    # 7.12.48 池桥修复：openai-only 上游（无 anthropic_base）的 anthropic
+    # 请求经转换桥执行（与 /v1/messages 直连三分叉同语义）—— 桥的物理
+    # 端点是 openai_base，快照键随之切到 openai_base。
+    use_bridge = (
+        protocol == "anthropic"
+        and not provider_cfg.anthropic_base
+        and bool(provider_cfg.openai_base)
+        and bool(getattr(cloud_model, "anthropic_available", False)))
+    snap_key = "openai_base" if use_bridge else f"{protocol}_base"
+    snap_base = (cand.route or {}).get(snap_key) if cand.route else None
     if snap_base:
         provider_cfg = copy.copy(provider_cfg)
-        setattr(provider_cfg, f"{protocol}_base", snap_base)
+        setattr(provider_cfg, snap_key, snap_base)
 
     data["model"] = c.model_id
 
@@ -681,10 +693,18 @@ def _attempt_cloud(handler, pm, data, *, protocol, model, pool, cand,
     if deadline_at is not None:
         remaining = max(0.0, deadline_at - time.monotonic())
     try:
-        result = forwarder.forward_to_cloud(
-            handler, data, provider_cfg, cloud_model,
-            protocol=protocol, original_model=model,
-            suppress_client_errors=True, timeout=remaining)
+        if use_bridge:
+            # 桥执行（suppress/timeout 契约与 forward_to_cloud 对齐：
+            # 失败不写客户端，CloudResult 带状态/Retry-After 供池层决策）
+            result = forward_anthropic_via_cloud_openai(
+                handler, data, provider_cfg, cloud_model,
+                original_model=model, suppress_client_errors=True,
+                timeout=remaining)
+        else:
+            result = forwarder.forward_to_cloud(
+                handler, data, provider_cfg, cloud_model,
+                protocol=protocol, original_model=model,
+                suppress_client_errors=True, timeout=remaining)
     finally:
         gate.release()
     committed = getattr(result, "committed", True)

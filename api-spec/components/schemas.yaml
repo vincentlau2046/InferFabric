@@ -435,6 +435,13 @@ CloudDiscoverResponse:
             type: boolean
           anthropic:
             type: boolean
+          anthropic_access:
+            type: boolean
+            description: >-
+              Model-level Anthropic access switch (release/7.12.48). Default
+              true; explicit false refuses /v1/messages with 501. When true on
+              an openai-only provider, the gateway converts Anthropic↔OpenAI
+              (conversion bridge); with anthropic_base it forwards directly.
           discovered_at:
             type: integer
 
@@ -525,12 +532,17 @@ CloudProviderTestResponse:
 ProviderModelsRequest:
   type: object
   description: >-
-    模型策展（v6.1 Phase 1；L2b 打标）。能力键仅在 action=add/tag 时生效：
-    supports_vision / supports_tools 必须布尔；context_window /
-    max_output_tokens 必须整数；price_input / price_output /
+    模型策展（v6.1 Phase 1；L2b 打标）。策展键在 action=add/tag/enable
+    三通道生效（enable 先应用后发布——收下的键随勾选一并落地；disable/
+    remove 忽略策展键）：supports_vision / supports_tools 必须布尔；
+    context_window / max_output_tokens 必须整数；price_input / price_output /
     price_cache_hit 必须有限数字（NaN/Infinity 拒绝——非有限价格会污染
     成本字段并永久作废报告缓存）。None/空 = 清除属性（update_model_spec
-    语义）。tag 必须至少带一个能力键（否则 400 空操作）。
+    语义）。tag 必须至少带一个策展键（否则 400 空操作）。
+    通道语义差异：add 通道 supports_vision / supports_tools 原样落盘
+    （显式 false 是池候选活跃约束）；tag/enable 通道布尔 false = 解除打标
+    （键移除，不持久化 false）。anthropic 接入开关三通道语义统一：
+    false 持久化关闭（约束落盘）、true 回缺省（删键不落盘）。
   properties:
     provider:
       type: string
@@ -538,9 +550,10 @@ ProviderModelsRequest:
       type: string
       enum: [enable, disable, add, remove, tag]
       description: >-
-        enable 勾选发现候选（白名单 + 可路由）；disable 取消勾选（隐藏，
-        spec/manual 同名仍在 spec 侧）；add 手填模型名（复用 model_specs
-        管道，恒可路由）；remove 移除手填模型（不存在 404）；tag 能力打标
+        enable 勾选发现候选（白名单 + 可路由；可带策展键一并落地）；
+        disable 取消勾选（隐藏，spec/manual 同名仍在 spec 侧）；add
+        手填模型名（复用 model_specs 管道，恒可路由，可带策展键即添加
+        即声明）；remove 移除手填模型（不存在 404）；tag 能力打标
         （写 model_specs → 重建注册表，spec 不存在则创建——打标即声明）。
     model:
       type: string
@@ -548,6 +561,13 @@ ProviderModelsRequest:
       type: boolean
     supports_tools:
       type: boolean
+    anthropic:
+      type: boolean
+      description: >-
+        Anthropic 接入开关（release/7.12.48；非能力三态）：false 持久化
+        关闭——模型对 /v1/messages 不可达（约束落盘）；true 回缺省
+        （删键，恢复「模型级开关默认开」）。注意区别于能力标签的
+        false=解除打标语义。
     context_window:
       type: integer
       nullable: true
@@ -818,6 +838,18 @@ V1ModelsResponse:
             type: string
           type:
             type: string
+          anthropic_access:
+            type: boolean
+            description: >-
+              Cloud models only (release/7.12.48): model-level Anthropic
+              access switch. Default true; explicit false refuses
+              /v1/messages with 501 + hint.
+          anthropic_available:
+            type: boolean
+            description: >-
+              Cloud models only: derived availability = access ∧ upstream
+              endpoint (anthropic_base direct passthrough, or openai_base
+              via conversion bridge).
 
 LocalModelsResponse:
   type: object
