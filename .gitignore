@@ -36,3 +36,4 @@ benchmarks/baseline-*
 # 岛构建产物落点（dist-sync 流程从 atlasfabric 侧复制，不入库；
 # dist/index.html 为历史 tracked 文件，保持不动）
 inferfabric/dashboard/dist/islands/
+_deps
