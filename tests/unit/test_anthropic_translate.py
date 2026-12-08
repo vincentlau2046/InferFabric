@@ -340,6 +340,89 @@ def test_stream_interleaved_tool_calls_valid_order_when_deferred():
     assert args == '{"a":1}{"b":2}'
 
 
+# ── 7.12.50 修复轮：assistant text+tool_use 折叠 ──────────────────
+# CC 主线流 assistant 消息恒为 [text, tool_use]；旧翻译把它拆成两条相邻
+# assistant 消息（tool_calls 一条 + 纯文本一条），role:tool 与 tool_calls
+# 被文本消息隔开——严格上游（Kimi K3）按序匹配失配回 400
+# "tool messages need a resolvable tool name"。
+
+def test_request_assistant_text_with_tool_use_folds_into_one_message():
+    """assistant [text, tool_use] 必须折叠为单条 assistant（content+tool_calls）。"""
+    body = {"model": "m", "max_tokens": 100, "messages": [
+        {"role": "user", "content": "Weather? Use the tool."},
+        {"role": "assistant", "content": [
+            {"type": "text", "text": "Let me check."},
+            {"type": "tool_use", "id": "toolu_1", "name": "get_weather",
+             "input": {"city": "Paris"}}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "15C"}]},
+    ]}
+    out = anthropic_to_openai_request(body)
+    roles = [m["role"] for m in out["messages"]]
+    assert roles == ["user", "assistant", "tool"]
+    msg = out["messages"][1]
+    assert msg["content"] == "Let me check."
+    assert [tc["id"] for tc in msg["tool_calls"]] == ["toolu_1"]
+
+
+def test_request_assistant_text_after_tool_use_also_folds():
+    """text 在 tool_use 之后（块序颠倒）同样折叠，不改变语义。"""
+    body = {"model": "m", "max_tokens": 100, "messages": [
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "f", "input": {}},
+            {"type": "text", "text": "calling now"}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+    ]}
+    out = anthropic_to_openai_request(body)
+    roles = [m["role"] for m in out["messages"]]
+    assert roles == ["assistant", "tool"]
+    assert out["messages"][0]["content"] == "calling now"
+
+
+def test_request_assistant_thinking_text_tool_use_folds():
+    """thinking 块继续忽略；text 折叠；tool_calls 保留。"""
+    body = {"model": "m", "max_tokens": 100, "messages": [
+        {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "hmm", "signature": "sig"},
+            {"type": "text", "text": "Let me look."},
+            {"type": "tool_use", "id": "t1", "name": "f", "input": {}}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+    ]}
+    out = anthropic_to_openai_request(body)
+    roles = [m["role"] for m in out["messages"]]
+    assert roles == ["assistant", "tool"]
+    assert out["messages"][0]["content"] == "Let me look."
+
+
+def test_request_assistant_empty_text_with_tool_use_keeps_null_content():
+    """空/纯空白文本折叠后回退 content=None（不吐空串 content）。"""
+    body = {"model": "m", "max_tokens": 100, "messages": [
+        {"role": "assistant", "content": [
+            {"type": "text", "text": "  "},
+            {"type": "tool_use", "id": "t1", "name": "f", "input": {}}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+    ]}
+    out = anthropic_to_openai_request(body)
+    assert out["messages"][0]["content"] is None
+    assert out["messages"][0]["tool_calls"][0]["id"] == "t1"
+
+
+def test_request_assistant_tool_use_alone_unchanged():
+    """既有形态回归：assistant 仅 tool_use → content=None + tool_calls。"""
+    body = {"model": "m", "max_tokens": 100, "messages": [
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "f", "input": {}}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+    ]}
+    out = anthropic_to_openai_request(body)
+    assert out["messages"][0] == {"role": "assistant", "content": None,
+                                  "tool_calls": out["messages"][0]["tool_calls"]}
+
+
 def test_stream_deferred_tools_after_text_keeps_valid_order():
     tr = SseToAnthropic(model="m", deferred_tools=True)
     evs = tr.feed({"choices": [{"delta": {"content": "hi"}}]})

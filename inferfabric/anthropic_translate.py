@@ -70,8 +70,20 @@ def _convert_messages(messages: list[dict]) -> list[dict]:
         # 源方向 tool_result 也在消息首（Claude Code 主线流常发
         # [tool_result, text]）——原先 text 先行会译出 user(text)→
         # tool(result) 的非法序列（上游 400）。
+        #
+        # 7.12.50 修复轮（live probe 实证）：CC 主线流 assistant 恒为
+        # [text, tool_use]，旧逻辑把文本拆成第二条 assistant 消息垫在
+        # tool_calls 与 role:tool 之间——严格上游（Kimi K3）按序匹配
+        # 失配回 400 "tool messages need a resolvable tool name"。
+        # 折叠为单条 OpenAI 标准形态 assistant(content+tool_calls)。
         if tool_calls:
-            out.append({"role": "assistant", "content": None, "tool_calls": tool_calls})
+            if role == "assistant":
+                folded = "\n".join(x for x in texts if x.strip())
+                out.append({"role": "assistant", "content": folded or None,
+                            "tool_calls": tool_calls})
+                texts = []  # 文本已折叠；images（anthropic assistant 病理形态）走尾部旁路
+            else:
+                out.append({"role": "assistant", "content": None, "tool_calls": tool_calls})
         for tr in tool_results:
             inner = tr.get("content")
             if isinstance(inner, list):
